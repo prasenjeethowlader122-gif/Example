@@ -24,7 +24,7 @@ rich>=13.7.0
 psutil>=5.9.0
 
 # Android specific
-android-backup>=0.3.0
+android-backup
 
 # Cryptography extras
 bcrypt>=4.1.0
