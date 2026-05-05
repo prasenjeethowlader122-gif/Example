@@ -32,7 +32,11 @@ from aiohttp import web, WSMsgType
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.backends import default_backend
-
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+import datetime
 logging.basicConfig(level=logging.INFO, 
                    format='[%(asctime)s] %(levelname)s: %(message)s')
 log = logging.getLogger('C2')
@@ -937,11 +941,7 @@ class C2Server:
         return ctx
         def _generate_certificates(self):
         """Generate self-signed TLS certificates."""
-        from cryptography import x509
-        from cryptography.x509.oid import NameOID
-        from cryptography.hazmat.primitives import hashes, serialization
-        from cryptography.hazmat.primitives.asymmetric import rsa
-        import datetime
+        
         
         key = rsa.generate_private_key(
             public_exponent=65537,
