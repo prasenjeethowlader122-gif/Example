@@ -1,0 +1,9 @@
+__pycache__/
+*.db
+*.crt
+*.key
+admin_pass.txt
+implant_key.bin
+delivery/
+*.bin
+exploit_chain.json
