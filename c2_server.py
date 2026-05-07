@@ -23,7 +23,7 @@ import struct
 import time
 import logging
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, Set
 from pathlib import Path
 
@@ -36,7 +36,6 @@ from cryptography import x509
 from cryptography.x509.oid import NameOID
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-import datetime
 logging.basicConfig(level=logging.INFO, 
                    format='[%(asctime)s] %(levelname)s: %(message)s')
 log = logging.getLogger('C2')
@@ -325,7 +324,7 @@ class DeviceManager:
     def register_device(self, handshake: dict, ws: web.WebSocketResponse):
         """Register a new implant handshake."""
         device_id = handshake["device_id"]
-        now = datetime.utcnow().isoformat()
+        now = datetime.now(timezone.utc).isoformat()
         
         if device_id not in self.devices:
             self.devices[device_id] = {
@@ -365,7 +364,7 @@ class DeviceManager:
             "device_id": device_id,
             "type": data_type,
             "data": data,
-            "timestamp": datetime.utcnow().isoformat()
+            "timestamp": datetime.now(timezone.utc).isoformat()
         }
         
         if data_type in self.data_store:
@@ -929,49 +928,49 @@ class C2Server:
         return key
     
     def _create_ssl_context(self) -> ssl.SSLContext:
-    """Create TLS context for WSS."""
-    if not os.path.exists(self.cert_file) or not os.path.exists(self.key_file):
-        self._generate_certificates()
+        """Create TLS context for WSS."""
+        if not os.path.exists(self.cert_file) or not os.path.exists(self.key_file):
+            self._generate_certificates()
 
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(self.cert_file, self.key_file)
-    ctx.set_ciphers('ECDHE+AESGCM:ECDHE+CHACHA20:DHE+AESGCM')
-    ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
-    return ctx
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(self.cert_file, self.key_file)
+        ctx.set_ciphers('ECDHE+AESGCM:ECDHE+CHACHA20:DHE+AESGCM')
+        ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+        return ctx
 
+    def _generate_certificates(self):
+        """Generate self-signed TLS certificates."""
 
-def _generate_certificates(self):
-    """Generate self-signed TLS certificates."""
-    
-    key = rsa.generate_private_key(
-        public_exponent=65537,
-        key_size=4096,
-        backend=default_backend()
-    )
-    
-    with open(self.key_file, "wb") as f:
-        f.write(key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.TraditionalOpenSSL,
-            encryption_algorithm=serialization.NoEncryption()
-        ))
-    
-    subject = issuer = x509.Name([
-        x509.NameAttribute(NameOID.COUNTRY_NAME, "US"),
-        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Example Org"),
-        x509.NameAttribute(NameOID.COMMON_NAME, "localhost"),
-    ])
-    
-    cert = x509.CertificateBuilder().subject_name(subject)
-    cert = cert.issuer_name(issuer)
-    cert = cert.public_key(key.public_key())
-    cert = cert.serial_number(x509.random_serial_number())
-    cert = cert.not_valid_before(datetime.datetime.utcnow() - datetime.timedelta(days=1))
-    cert = cert.not_valid_after(datetime.datetime.utcnow() + datetime.timedelta(days=365))
-    cert = cert.sign(key, hashes.SHA256(), default_backend())
-    
-    with open(self.cert_file, "wb") as f:
-        f.write(cert.public_bytes(serialization.Encoding.PEM))
+        key = rsa.generate_private_key(
+            public_exponent=65537,
+            key_size=4096,
+            backend=default_backend()
+        )
+
+        with open(self.key_file, "wb") as f:
+            f.write(key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.TraditionalOpenSSL,
+                encryption_algorithm=serialization.NoEncryption()
+            ))
+
+        subject = issuer = x509.Name([
+            x509.NameAttribute(NameOID.COUNTRY_NAME, "US"),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Example Org"),
+            x509.NameAttribute(NameOID.COMMON_NAME, "localhost"),
+        ])
+
+        cert = x509.CertificateBuilder().subject_name(subject)
+        cert = cert.issuer_name(issuer)
+        cert = cert.public_key(key.public_key())
+        cert = cert.serial_number(x509.random_serial_number())
+        cert = cert.not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+        cert = cert.not_valid_after(datetime.now(timezone.utc) + timedelta(days=365))
+        cert = cert.sign(key, hashes.SHA256(), default_backend())
+
+        with open(self.cert_file, "wb") as f:
+            f.write(cert.public_bytes(serialization.Encoding.PEM))
+
     async def _handle_dashboard_ws(self, request: web.Request) -> web.WebSocketResponse:
         """Handle dashboard WebSocket connections."""
         ws = web.WebSocketResponse()
