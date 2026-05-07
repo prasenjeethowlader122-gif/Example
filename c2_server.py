@@ -22,6 +22,7 @@ import base64
 import struct
 import time
 import logging
+from collections import deque
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, Set
@@ -39,6 +40,27 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 logging.basicConfig(level=logging.INFO, 
                    format='[%(asctime)s] %(levelname)s: %(message)s')
 log = logging.getLogger('C2')
+
+class InMemoryLogHandler(logging.Handler):
+    """Stores the last 100 log messages in memory."""
+    def __init__(self, limit=100):
+        super().__init__()
+        self.logs = deque(maxlen=limit)
+
+    def emit(self, record):
+        log_entry = {
+            "timestamp": self.formatTime(record),
+            "level": record.levelname,
+            "message": record.getMessage(),
+            "name": record.name
+        }
+        self.logs.append(log_entry)
+
+    def formatTime(self, record):
+        return datetime.fromtimestamp(record.created).isoformat()
+
+log_handler = InMemoryLogHandler()
+log.addHandler(log_handler)
 
 # =============================================================================
 # CRYPTO HANDLER
@@ -1400,6 +1422,9 @@ class C2Server:
                 return web.json_response(self.device_mgr.data_store[data_type][-limit:])
             return web.json_response([])
         
+        elif path == "/api/logs":
+            return web.json_response(list(log_handler.logs))
+
         elif path == "/api/stats":
             return web.json_response({
                 "total_devices": len(self.device_mgr.devices),
@@ -1538,6 +1563,7 @@ class C2Server:
         dashboard_app.router.add_get('/api/devices', self._handle_api)
         dashboard_app.router.add_get('/api/stats', self._handle_api)
         dashboard_app.router.add_get('/api/data', self._handle_api)
+        dashboard_app.router.add_get('/api/logs', self._handle_api)
         dashboard_app.router.add_get('/api/exploit_chain', self._handle_api)
         dashboard_app.router.add_get('/api/history', self._handle_api)
         dashboard_app.router.add_get('/api/tasks', self._handle_api)

