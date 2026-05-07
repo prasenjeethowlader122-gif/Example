@@ -1153,7 +1153,7 @@ class C2Server:
     """Main C2 server combining implant handler + dashboard."""
     
     def __init__(self, host: str = "0.0.0.0", 
-                 implant_port: int = 443, 
+                 implant_port: int = 8443,
                  dashboard_port: int = 8080,
                  key_file: str = "c2.key",
                  cert_file: str = "c2.crt"):
@@ -1587,7 +1587,7 @@ async def main():
     import argparse
     
     parser = argparse.ArgumentParser(description="Pegasus-Class C2 Framework")
-    parser.add_argument("--implant-port", type=int, default=443, help="C2 WSS port")
+    parser.add_argument("--implant-port", type=int, default=8443, help="C2 WSS port")
     parser.add_argument("--dashboard-port", type=int, default=8080, help="Dashboard HTTP port")
     parser.add_argument("--host", default="0.0.0.0", help="Listen address")
     parser.add_argument("--key", default="c2.key", help="TLS key file")
