@@ -311,6 +311,24 @@ class DeviceManager:
         conn = sqlite3.connect(self.db_path)
         c = conn.cursor()
 
+        c.execute('''CREATE TABLE IF NOT EXISTS devices
+                     (device_id TEXT PRIMARY KEY, model TEXT, sdk INTEGER,
+                      first_seen TEXT, last_seen TEXT, privilege TEXT,
+                      capabilities TEXT)''')
+        c.execute('''CREATE TABLE IF NOT EXISTS exfiltrated_data
+                     (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                      device_id TEXT, data_type TEXT, data TEXT,
+                      timestamp TEXT, FOREIGN KEY(device_id) REFERENCES devices(device_id))''')
+        c.execute('''CREATE TABLE IF NOT EXISTS command_history
+                     (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                      device_id TEXT, command_type TEXT, status TEXT,
+                      timestamp TEXT, FOREIGN KEY(device_id) REFERENCES devices(device_id))''')
+        c.execute('''CREATE TABLE IF NOT EXISTS scheduled_tasks
+                     (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                      device_id TEXT, command_type TEXT, interval_sec INTEGER,
+                      last_run TEXT, FOREIGN KEY(device_id) REFERENCES devices(device_id))''')
+        conn.commit()
+
         # Load existing devices into memory
         c.execute("SELECT * FROM devices")
         rows = c.fetchall()
@@ -329,23 +347,6 @@ class DeviceManager:
                 "data_count": 0
             }
 
-        c.execute('''CREATE TABLE IF NOT EXISTS devices
-                     (device_id TEXT PRIMARY KEY, model TEXT, sdk INTEGER,
-                      first_seen TEXT, last_seen TEXT, privilege TEXT,
-                      capabilities TEXT)''')
-        c.execute('''CREATE TABLE IF NOT EXISTS exfiltrated_data
-                     (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                      device_id TEXT, data_type TEXT, data TEXT,
-                      timestamp TEXT, FOREIGN KEY(device_id) REFERENCES devices(device_id))''')
-        c.execute('''CREATE TABLE IF NOT EXISTS command_history
-                     (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                      device_id TEXT, command_type TEXT, status TEXT,
-                      timestamp TEXT, FOREIGN KEY(device_id) REFERENCES devices(device_id))''')
-        c.execute('''CREATE TABLE IF NOT EXISTS scheduled_tasks
-                     (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                      device_id TEXT, command_type TEXT, interval_sec INTEGER,
-                      last_run TEXT, FOREIGN KEY(device_id) REFERENCES devices(device_id))''')
-        conn.commit()
         conn.close()
     
     def register_device(self, handshake: dict, ws: web.WebSocketResponse):
