@@ -1515,3 +1515,4 @@ public class ImplantAccessibilityService extends AccessibilityService {
             new String[]{getPackageName()});
     }
 }
+'''
