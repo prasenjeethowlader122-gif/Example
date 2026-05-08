@@ -1,0 +1,9 @@
+/app/c2_server.py:1291: DeprecationWarning: ssl.OP_NO_SSL*/ssl.OP_NO_TLS* options are deprecated
+  ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+[2026-05-08 06:05:21,866] INFO: Starting implant C2 server on WSS://0.0.0.0:8443/ws
+[2026-05-08 06:05:21,867] INFO: Starting dashboard on http://0.0.0.0:8080
+[2026-05-08 06:05:21,867] INFO: Encryption key (save this): 27e221404868ae93ec613ec5341202cf36e999c428aa0653728dfba996409301
+[2026-05-08 06:05:21,868] INFO: C2 server running. Press Ctrl+C to stop.
+[2026-05-08 06:06:07,476] INFO: 127.0.0.1 [08/May/2026:06:06:07 +0000] "GET / HTTP/1.1" 200 23645 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36"
+[2026-05-08 06:06:07,873] INFO: 127.0.0.1 [08/May/2026:06:06:07 +0000] "GET /dashboard/ws HTTP/1.1" 401 175 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36"
+[2026-05-08 06:06:12,394] INFO: 127.0.0.1 [08/May/2026:06:06:12 +0000] "POST /api/delivery HTTP/1.1" 200 673 "http://localhost:8080/" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36"
