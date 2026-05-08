@@ -24,6 +24,7 @@ import subprocess
 import asyncio
 import ssl
 import websockets
+from datetime import datetime, timezone
 from typing import Optional, Tuple, List
 from dataclasses import dataclass, field
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -727,24 +728,50 @@ class TransientImplant:
     """
     A functional transient implant for authorized testing.
     Connects to C2 via WSS, handles encryption, and responds to commands.
+    Production-level simulation with autonomous behavior.
     """
     def __init__(self, c2_url: str, enc_key: bytes, device_id: str = None, model: str = None):
         self.c2_url = c2_url
         self.enc_key = enc_key
         self.device_id = device_id or f"{os.urandom(6).hex()}"
 
-        modern_models = ["Pixel 8 Pro", "Samsung S24 Ultra", "OnePlus 12", "Xiaomi 14"]
+        manufacturers = ["Samsung", "Google", "OnePlus", "Xiaomi", "Huawei", "Sony"]
+        models = {
+            "Samsung": ["S24 Ultra", "S23+", "A54 5G", "Z Fold 5", "Z Flip 5"],
+            "Google": ["Pixel 8 Pro", "Pixel 7a", "Pixel 6", "Pixel Fold"],
+            "OnePlus": ["12", "11R", "Open", "Nord 3"],
+            "Xiaomi": ["14 Pro", "Redmi Note 13", "Poco F5"],
+            "Huawei": ["P60 Pro", "Mate 60 RS"],
+            "Sony": ["Xperia 1 V", "Xperia 5 V"]
+        }
+
         legacy_models = ["Nokia 3310 (GSM)", "Motorola RAZR V3", "Ericsson T28s", "Analog PSTN Bridge"]
 
-        self.model = model or random.choice(modern_models)
-        self.is_legacy = any(m in self.model for m in legacy_models)
+        if model:
+            self.model = model
+        else:
+            if random.random() < 0.1: # 10% chance for legacy
+                self.model = random.choice(legacy_models)
+            else:
+                brand = random.choice(manufacturers)
+                self.model = f"{brand} {random.choice(models[brand])}"
 
-        self.sdk = 0 if self.is_legacy else random.randint(33, 35)
-        self.privilege = "baseband" if self.is_legacy else "root"
-        self.capabilities = ["voice", "sms", "location"] if self.is_legacy else ["camera", "mic", "location", "screenshot", "keylog", "shell"]
+        self.is_legacy = any(m in self.model for m in legacy_models)
+        self.sdk = 0 if self.is_legacy else random.randint(28, 35)
+        self.privilege = "baseband" if self.is_legacy else random.choice(["app", "root", "system"])
+
+        if self.is_legacy:
+            self.capabilities = ["voice", "sms", "location"]
+        else:
+            self.capabilities = ["camera", "mic", "location", "screenshot", "keylog", "shell", "files"]
+            if self.privilege in ["root", "system"]:
+                self.capabilities.extend(["app_injection", "persistence"])
 
         self.running = True
         self.keylogging = False
+        self.ws = None
+        self.last_lat = 25.2048 + (random.random() - 0.5) * 0.1
+        self.last_lon = 55.2708 + (random.random() - 0.5) * 0.1
 
     def encrypt(self, data: bytes) -> bytes:
         iv = os.urandom(12)
@@ -763,16 +790,33 @@ class TransientImplant:
         decryptor = cipher.decryptor()
         return decryptor.update(ciphertext) + decryptor.finalize()
 
+    async def send_payload(self, payload: dict):
+        if self.ws:
+            try:
+                encrypted = self.encrypt(json.dumps(payload).encode())
+                await self.ws.send(base64.b64encode(encrypted).decode())
+                return True
+            except Exception:
+                return False
+        return False
+
     async def run(self):
         ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ssl_ctx.check_hostname = False
         ssl_ctx.verify_mode = ssl.CERT_NONE
 
-        print(f"[*] Transient bridge {self.device_id} connecting to {self.c2_url}")
+        print(f"[*] Transient bridge {self.device_id} ({self.model}) starting...")
 
+        # Start background autonomous tasks
+        asyncio.create_task(self.autonomous_behavior())
+
+        retry_delay = 1
         while self.running:
             try:
                 async with websockets.connect(self.c2_url, ssl=ssl_ctx) as ws:
+                    self.ws = ws
+                    retry_delay = 1 # Reset delay on success
+
                     # Send handshake
                     handshake = {
                         "type": "handshake",
@@ -782,51 +826,89 @@ class TransientImplant:
                         "privilege": self.privilege,
                         "capabilities": self.capabilities
                     }
-                    await ws.send(base64.b64encode(self.encrypt(json.dumps(handshake).encode())).decode())
+                    if await self.send_payload(handshake):
+                        print(f"[+] Bridge {self.device_id} connected to C2")
+                    else:
+                        print(f"[-] Bridge {self.device_id} failed to send handshake")
+                        continue
 
                     async for msg in ws:
-                        ciphertext = base64.b64decode(msg)
-                        plaintext = self.decrypt(ciphertext)
-                        cmd = json.loads(plaintext.decode())
-
-                        await self.handle_command(ws, cmd)
+                        try:
+                            ciphertext = base64.b64decode(msg)
+                            plaintext = self.decrypt(ciphertext)
+                            cmd = json.loads(plaintext.decode())
+                            await self.handle_command(cmd)
+                        except Exception as e:
+                            print(f"[-] Error handling command: {e}")
             except Exception as e:
-                print(f"[-] Transient bridge error: {e}")
-                await asyncio.sleep(5)
+                print(f"[-] Bridge {self.device_id} connection error: {e}. Retrying in {retry_delay}s...")
+                await asyncio.sleep(retry_delay)
+                retry_delay = min(retry_delay * 2, 60) # Exponential backoff
 
-    async def handle_command(self, ws, cmd):
+    async def autonomous_behavior(self):
+        """Simulates autonomous device activity (periodic exfil)."""
+        while self.running:
+            await asyncio.sleep(random.randint(30, 120))
+            if not self.ws:
+                continue
+
+            action = random.choice(["location", "heartbeat", "log"])
+            if action == "location":
+                # Move slightly
+                self.last_lat += (random.random() - 0.5) * 0.001
+                self.last_lon += (random.random() - 0.5) * 0.001
+                await self.send_payload({
+                    "type": "location",
+                    "device_id": self.device_id,
+                    "lat": self.last_lat,
+                    "lon": self.last_lon,
+                    "alt": random.uniform(5, 100)
+                })
+            elif action == "log":
+                logs = [
+                    "Checking system updates...",
+                    "Battery level: 85% (discharging)",
+                    "WiFi connected to 'Transient_Guest'",
+                    "User opened 'Settings'",
+                    "Package 'com.android.vending' updated",
+                    "Foreground service 'SystemUpdateService' started"
+                ]
+                await self.send_payload({
+                    "type": "shell_output",
+                    "device_id": self.device_id,
+                    "data": f"[{datetime.now().strftime('%H:%M:%S')}] {random.choice(logs)}"
+                })
+
+    async def handle_command(self, cmd):
         cmd_type = cmd.get("type")
-        print(f"[*] Implant {self.device_id} received command: {cmd_type}")
+        print(f"[*] Bridge {self.device_id} received command: {cmd_type}")
 
         response = None
-
-        # Authentic JPEG header
         jpeg_header = b'\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00\x48\x00\x48\x00\x00'
 
         if cmd_type == "screenshot":
             response = {
                 "type": "screenshot",
                 "device_id": self.device_id,
-                "data": base64.b64encode(jpeg_header + os.urandom(512)).decode()
+                "data": base64.b64encode(jpeg_header + os.urandom(1024)).decode()
             }
         elif cmd_type == "capture_photo":
             response = {
                 "type": "screenshot",
                 "device_id": self.device_id,
-                "data": base64.b64encode(jpeg_header + os.urandom(1024)).decode()
+                "data": base64.b64encode(jpeg_header + os.urandom(2048)).decode()
             }
         elif cmd_type == "get_location":
-            # Dubai coordinates
             response = {
                 "type": "location",
                 "device_id": self.device_id,
-                "lat": 25.2048 + (random.random() - 0.5) * 0.001,
-                "lon": 55.2708 + (random.random() - 0.5) * 0.001,
+                "lat": self.last_lat,
+                "lon": self.last_lon,
                 "alt": random.uniform(5, 50)
             }
         elif cmd_type == "keylog_start":
             self.keylogging = True
-            asyncio.create_task(self.simulate_keylogging(ws))
+            asyncio.create_task(self.simulate_keylogging())
         elif cmd_type == "keylog_stop":
             self.keylogging = False
         elif cmd_type == "shell":
@@ -847,7 +929,7 @@ class TransientImplant:
                     "data": at_response
                 }
             else:
-                timestamp = datetime.now().strftime("%m-%d %H:%M:%S.%f")[:-3]
+                timestamp = datetime.now(timezone.utc).strftime("%m-%d %H:%M:%S.%f")[:-3]
                 logcat_snippet = (
                     f"[ {timestamp}  1234: 5678 I/ActivityManager ] Starting: Intent {{ act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.android.settings/.Settings }}\n"
                     f"[ {timestamp}  1234: 5678 D/HostManager ] Found active transient bridge on /dev/pmsg0\n"
@@ -859,29 +941,36 @@ class TransientImplant:
                     "device_id": self.device_id,
                     "data": logcat_snippet
                 }
+        elif cmd_type == "delete_self":
+            print(f"[*] Bridge {self.device_id} self-destructing...")
+            self.running = False
+            if self.ws:
+                await self.ws.close()
+            return
 
         if response:
-            await ws.send(base64.b64encode(self.encrypt(json.dumps(response).encode())).decode())
+            await self.send_payload(response)
 
-    async def simulate_keylogging(self, ws):
+    async def simulate_keylogging(self):
         sentences = [
             "Logging into bank account...",
             "Searching for secret documents",
             "Typing a message to my boss",
             "Updating my password to P@ssw0rd123",
-            "Opening the vault..."
+            "Opening the vault...",
+            "https://internal.company.com/admin",
+            "Dear John, the merger is complete.",
+            "Meeting at 10 AM in the war room."
         ]
         while self.keylogging:
-            await asyncio.sleep(random.randint(5, 15))
+            await asyncio.sleep(random.randint(10, 30))
             if not self.keylogging: break
             log_entry = {
                 "type": "keylog",
                 "device_id": self.device_id,
                 "data": base64.b64encode(random.choice(sentences).encode()).decode()
             }
-            try:
-                await ws.send(base64.b64encode(self.encrypt(json.dumps(log_entry).encode())).decode())
-            except:
+            if not await self.send_payload(log_entry):
                 break
 
     @staticmethod
