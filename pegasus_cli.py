@@ -176,12 +176,54 @@ class PegasusCLI:
                     console=console
                 ) as progress:
                     task = progress.add_task(f"Delivering exploit via {vector}...", total=100)
-                    while not progress.finished:
+
+                    device_found = None
+                    while True:
                         msg = await self.ws.receive_json()
+
                         if msg['type'] == 'delivery_progress' and msg['target'] == target:
                             progress.update(task, completed=msg['percent'], description=msg['message'])
                             if msg['percent'] >= 100:
+                                # Don't break yet, we might get device_registered in the same stream
+                                pass
+
+                        elif msg['type'] == 'device_registered':
+                            device_found = msg['device']
+                            # If we already reached 100%, we can break
+                            # Or if we get device_registered, it implies success
+                            progress.update(task, completed=100, description="Exploit successful.")
+                            break
+
+                        # Safety break if delivery failed
+                        if msg['type'] == 'delivery_progress' and msg['target'] == target and msg['percent'] == 0:
+                            break
+
+                if device_found:
+                    console.print(Panel(
+                        f"[success]Target infected successfully![/success]\n"
+                        f"Device ID: [bold cyan]{device_found['id']}[/bold cyan]\n"
+                        f"Model: {device_found['model']}\n"
+                        f"Privilege: [bold green]{device_found['privilege']}[/bold green]",
+                        title="Infection Successful", border_style="success"
+                    ))
+                else:
+                    # If we broke out without device_found, wait a bit more
+                    console.print("[info]Waiting for target callback...[/info]")
+                    try:
+                        while True:
+                            msg = await asyncio.wait_for(self.ws.receive_json(), timeout=30)
+                            if msg['type'] == 'device_registered':
+                                dev = msg['device']
+                                console.print(Panel(
+                                    f"[success]Target infected successfully![/success]\n"
+                                    f"Device ID: [bold cyan]{dev['id']}[/bold cyan]\n"
+                                    f"Model: {dev['model']}\n"
+                                    f"Privilege: [bold green]{dev['privilege']}[/bold green]",
+                                    title="Infection Successful", border_style="success"
+                                ))
                                 break
+                    except asyncio.TimeoutError:
+                        console.print("[danger]Timed out waiting for device callback.[/danger]")
             else:
                 console.print(f"[danger]Delivery failed: {result.get('error', 'unknown error')}[/danger]")
         except Exception as e:

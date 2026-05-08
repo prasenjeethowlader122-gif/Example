@@ -47,7 +47,7 @@ bt.deliver_zero_click_bluetooth("00:11:22:33:44:55")
 ```
 
 ### DNS Poison Trigger
-Simulate a DNS-based trigger:
+Trigger a DNS-based trigger:
 ```python
 from zero_click_delivery import DNSPoisonTrigger
 dns = DNSPoisonTrigger("target-ip")

