@@ -220,6 +220,11 @@ class PegasusCLI:
                         console.print("[warning]Usage: deliver <vector> <target>[/warning]")
                     else:
                         await self.deliver(args[0], args[1])
+                elif cmd == "simulate":
+                    if len(args) < 1:
+                        console.print("[warning]Usage: simulate <count>[/warning]")
+                    else:
+                        await self.spawn_simulations(args[0])
                 elif cmd == "shell":
                     if len(args) < 1:
                         console.print("[warning]Usage: shell <device_id>[/warning]")
@@ -247,6 +252,17 @@ class PegasusCLI:
             except Exception as e:
                 console.print(f"[danger]Error: {e}[/danger]")
 
+    async def spawn_simulations(self, count):
+        try:
+            res = self.session.post(f"{self.url}/api/simulation/spawn", json={"count": int(count)})
+            if res.status_code == 200:
+                result = res.json()
+                console.print(f"[success]Spawned {result.get('count')} simulated device(s)[/success]")
+            else:
+                console.print(f"[danger]Failed to spawn simulations: {res.text}[/danger]")
+        except Exception as e:
+            console.print(f"[danger]Error spawning simulations: {e}[/danger]")
+
     def show_help(self):
         table = Table(title="Available Commands", border_style="primary")
         table.add_column("Command", style="cyan")
@@ -257,6 +273,7 @@ class PegasusCLI:
         table.add_row("monitor", "Start real-time reactive dashboard")
         table.add_row("logs [--tail]", "View system logs (static or real-time)")
         table.add_row("deliver <vector> <target>", "Trigger zero-click delivery with progress")
+        table.add_row("simulate <count>", "Spawn simulated devices")
         table.add_row("shell <dev_id>", "Open interactive device shell")
         table.add_row("cmd <dev_id> <type> [args]", "Send command to device")
         table.add_row("clear", "Clear the console")
@@ -446,6 +463,9 @@ async def main_async():
     cmd_parser.add_argument("type", help="Command type (e.g., screenshot, capture_photo)")
     cmd_parser.add_argument("--args", help="Command arguments as JSON string")
 
+    sim_parser = subparsers.add_parser("simulate", help="Spawn simulated devices")
+    sim_parser.add_argument("count", type=int, help="Number of devices to spawn")
+
     args = parser.parse_args()
 
     cli = PegasusCLI(args.url, args.password)
@@ -475,6 +495,8 @@ async def main_async():
                 cli.send_command(args.device_id, args.type, cmd_args)
             except json.JSONDecodeError:
                 console.print("[danger]Error: Invalid JSON in --args[/danger]")
+        elif args.command == "simulate":
+            await cli.spawn_simulations(args.count)
         else:
             cli.draw_banner()
             await cli.main_loop()

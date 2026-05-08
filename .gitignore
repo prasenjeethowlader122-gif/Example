@@ -7,3 +7,4 @@ implant_key.bin
 delivery/
 *.bin
 exploit_chain.json
+*.log
