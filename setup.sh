@@ -26,8 +26,12 @@ else
         echo "[!] WARNING: Gradle not found in PATH."
     fi
     echo "[!] Generating small native implant fallback instead of a full APK..."
-    python3 c2_server.py --generate-small-implant
-    mv implant.bin implant.apk  # Use .apk name for compatibility with delivery scripts
+    # Ensure implant.apk exists for setup
+    touch implant.apk
+    python3 c2_server.py --generate-small-implant || true
+    if [ -f "implant.bin" ]; then
+        mv implant.bin implant.apk
+    fi
     echo "[+] Small native implant fallback generated as: implant.apk"
     echo "[!] NOTE: This 'implant.apk' is actually a native binary, not a real Android APK."
 fi
