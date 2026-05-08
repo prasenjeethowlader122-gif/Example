@@ -478,6 +478,9 @@ class BluetoothDeliveryEngine:
         
     def _create_l2cap_socket(self) -> socket.socket:
         """Create a raw L2CAP socket for direct Bluetooth communication."""
+        if not hasattr(socket, 'AF_BLUETOOTH'):
+            raise RuntimeError("Bluetooth (AF_BLUETOOTH) is not supported on this system.")
+
         try:
             s = socket.socket(socket.AF_BLUETOOTH, 
                               socket.SOCK_SEQPACKET, 
@@ -486,11 +489,14 @@ class BluetoothDeliveryEngine:
             return s
         except Exception:
             # Fallback to HCI raw socket if available
-            s = socket.socket(socket.AF_BLUETOOTH, 
-                              socket.SOCK_RAW, 
-                              socket.BTPROTO_HCI)
-            s.settimeout(5.0)
-            return s
+            try:
+                s = socket.socket(socket.AF_BLUETOOTH,
+                                  socket.SOCK_RAW,
+                                  socket.BTPROTO_HCI)
+                s.settimeout(5.0)
+                return s
+            except Exception:
+                 raise RuntimeError("Failed to create Bluetooth socket. Ensure you have the necessary permissions and hardware.")
     
     def _discover_targets(self, scan_duration: int = 10) -> List[str]:
         """Discover nearby Bluetooth devices."""
