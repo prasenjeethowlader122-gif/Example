@@ -515,7 +515,7 @@ class DeviceManager:
     
     def broadcast_to_dashboards(self, data: dict):
         """Broadcast event to all connected dashboard UIs."""
-        # The dashboard WebSocket connections will pick this up
+        # The actual implementation is injected by C2Server
         pass
     
     def get_device_summary(self) -> list:
@@ -992,7 +992,7 @@ DASHBOARD_HTML = r'''
 
 <script>
 // WebSocket connection to C2 backend
-const ws = new WebSocket(`ws://${location.host}/dashboard/ws`);
+const ws = new WebSocket(`ws://${location.host}/dashboard/ws?token={{TOKEN}}`);
 
 let selectedDevice = null;
 let devices = {};
@@ -1251,6 +1251,7 @@ class C2Server:
         
         # Dashboard websocket connections
         self.dashboard_ws_clients: Set[web.WebSocketResponse] = set()
+        self.device_mgr.broadcast_to_dashboards = self.broadcast_to_dashboards
 
         # Admin credentials
         self.admin_pass = self._load_or_generate_admin_pass()
@@ -1326,6 +1327,11 @@ class C2Server:
 
     def _check_auth(self, request: web.Request) -> bool:
         """Simple authentication check."""
+        # Check for token in query parameter (for WebSockets)
+        token = request.query.get('token')
+        if token and token == self.admin_pass:
+            return True
+
         auth_header = request.headers.get('Authorization')
         if not auth_header:
             return False
@@ -1389,8 +1395,9 @@ class C2Server:
                 headers={'WWW-Authenticate': 'Basic realm="Pegasus C2"'}
             )
 
+        html = DASHBOARD_HTML.replace("{{TOKEN}}", self.admin_pass)
         return web.Response(
-            text=DASHBOARD_HTML,
+            text=html,
             content_type='text/html',
             headers={
                 'X-Content-Type-Options': 'nosniff',
@@ -1589,8 +1596,8 @@ class C2Server:
         while True:
             try:
                 update = {
-                    "type": "device_update",
-                    "device": self.device_mgr.devices
+                    "type": "device_list",
+                    "devices": self.device_mgr.devices
                 }
                 dead_clients = set()
                 for ws in self.dashboard_ws_clients:
@@ -1603,6 +1610,19 @@ class C2Server:
                 log.error(f"Broadcast error: {e}")
             await asyncio.sleep(5)
     
+    def broadcast_to_dashboards(self, data: dict):
+        """Broadcast event to all connected dashboard UIs."""
+        asyncio.create_task(self._async_broadcast_to_dashboards(data))
+
+    async def _async_broadcast_to_dashboards(self, data: dict):
+        dead_clients = set()
+        for ws in self.dashboard_ws_clients:
+            try:
+                await ws.send_json(data)
+            except:
+                dead_clients.add(ws)
+        self.dashboard_ws_clients -= dead_clients
+
     async def start(self):
         """Start the C2 server."""
         # Main app for implant WebSocket (WSS on 443)
