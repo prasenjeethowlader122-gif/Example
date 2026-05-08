@@ -1,0 +1,19 @@
+[2026-05-08 12:23:35,668] INFO: Generated new encryption key: 08ed076b6b3315ec...
+[2026-05-08 12:23:35,689] INFO: Generated new admin password: PRCyFaicprjqkXfp
+/app/c2_server.py:1363: DeprecationWarning: ssl.OP_NO_SSL*/ssl.OP_NO_TLS* options are deprecated
+  ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+[2026-05-08 12:23:35,695] INFO: Starting implant C2 server on WSS://127.0.0.1:8444/ws
+[2026-05-08 12:23:35,695] INFO: Starting dashboard on http://127.0.0.1:8081
+[2026-05-08 12:23:35,696] INFO: Encryption key (save this): 08ed076b6b3315ec0113b83bf3537aa2340499f2df1d936c5c27f4ea5d0e9e4a
+[2026-05-08 12:23:35,697] INFO: C2 server running. Press Ctrl+C to stop.
+[2026-05-08 12:23:39,466] INFO: 127.0.0.1 [08/May/2026:12:23:39 +0000] "POST /api/delivery HTTP/1.1" 200 220 "-" "curl/8.5.0"
+[2026-05-08 12:23:39,482] INFO: 127.0.0.1 [08/May/2026:12:23:39 +0000] "POST /api/delivery HTTP/1.1" 200 219 "-" "curl/8.5.0"
+[2026-05-08 12:23:43,488] INFO: Started transient bridge for target 5550123
+[2026-05-08 12:23:43,558] INFO: Device registered: b561be54d750 (Motorola RAZR V3)
+[2026-05-08 12:23:43,558] INFO: Device online: Motorola RAZR V3 [b561be54d750]
+[2026-05-08 12:23:44,275] INFO: Started transient bridge for target 127.0.0.1
+[2026-05-08 12:23:44,296] INFO: Device registered: f6e49c97e843 (Samsung S24 Ultra)
+[2026-05-08 12:23:44,297] INFO: Device online: Samsung S24 Ultra [f6e49c97e843]
+[2026-05-08 12:23:56,902] INFO: 127.0.0.1 [08/May/2026:12:23:56 +0000] "GET / HTTP/1.1" 401 219 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36"
+[2026-05-08 12:23:56,906] INFO: 127.0.0.1 [08/May/2026:12:23:56 +0000] "GET / HTTP/1.1" 200 30937 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36"
+[2026-05-08 12:24:02,404] INFO: 127.0.0.1 [08/May/2026:12:23:57 +0000] "GET /dashboard/ws?token=PRCyFaicprjqkXfp HTTP/1.1" 101 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36"

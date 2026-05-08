@@ -1,0 +1,22 @@
+[2026-05-08 12:22:29,821] INFO: Generated new encryption key: 01e8f2f41bcbceb7...
+[2026-05-08 12:22:29,836] INFO: Generated new admin password: hvdigHRo3fvfvOYK
+/app/c2_server.py:1363: DeprecationWarning: ssl.OP_NO_SSL*/ssl.OP_NO_TLS* options are deprecated
+  ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+[2026-05-08 12:22:29,839] INFO: Starting implant C2 server on WSS://127.0.0.1:8444/ws
+[2026-05-08 12:22:29,839] INFO: Starting dashboard on http://127.0.0.1:8081
+[2026-05-08 12:22:29,840] INFO: Encryption key (save this): 01e8f2f41bcbceb78d45cfeb25dff594d087a35ebd898030e931b74f9425f442
+[2026-05-08 12:22:29,841] INFO: C2 server running. Press Ctrl+C to stop.
+[2026-05-08 12:22:34,870] INFO: 127.0.0.1 [08/May/2026:12:22:34 +0000] "GET /api/stats HTTP/1.1" 200 311 "-" "python-requests/2.33.1"
+[2026-05-08 12:22:34,904] INFO: 127.0.0.1 [08/May/2026:12:22:34 +0000] "POST /api/delivery HTTP/1.1" 200 220 "-" "python-requests/2.33.1"
+[2026-05-08 12:22:38,918] INFO: 127.0.0.1 [08/May/2026:12:22:34 +0000] "GET /dashboard/ws?token=hvdigHRo3fvfvOYK HTTP/1.1" 101 0 "-" "Python/3.12 aiohttp/3.13.5"
+[2026-05-08 12:22:39,713] INFO: Started transient bridge for target 127.0.0.1
+[2026-05-08 12:22:39,788] INFO: Device registered: 38c7d1bb68d1 (Samsung S24 Ultra)
+[2026-05-08 12:22:39,788] INFO: Device online: Samsung S24 Ultra [38c7d1bb68d1]
+[2026-05-08 12:22:39,842] INFO: 127.0.0.1 [08/May/2026:12:22:39 +0000] "GET /api/stats HTTP/1.1" 200 311 "-" "python-requests/2.33.1"
+[2026-05-08 12:22:39,848] INFO: 127.0.0.1 [08/May/2026:12:22:39 +0000] "POST /api/delivery HTTP/1.1" 200 219 "-" "python-requests/2.33.1"
+[2026-05-08 12:22:43,058] INFO: 127.0.0.1 [08/May/2026:12:22:39 +0000] "GET /dashboard/ws?token=hvdigHRo3fvfvOYK HTTP/1.1" 101 0 "-" "Python/3.12 aiohttp/3.13.5"
+[2026-05-08 12:22:43,856] INFO: Started transient bridge for target 5550123
+[2026-05-08 12:22:43,878] INFO: Device registered: 8a6bd96e83e6 (Ericsson T28s)
+[2026-05-08 12:22:43,878] INFO: Device online: Ericsson T28s [8a6bd96e83e6]
+[2026-05-08 12:22:59,016] INFO: 127.0.0.1 [08/May/2026:12:22:59 +0000] "GET /api/stats HTTP/1.1" 200 311 "-" "python-requests/2.33.1"
+[2026-05-08 12:22:59,018] INFO: 127.0.0.1 [08/May/2026:12:22:59 +0000] "GET /api/devices HTTP/1.1" 200 753 "-" "python-requests/2.33.1"

