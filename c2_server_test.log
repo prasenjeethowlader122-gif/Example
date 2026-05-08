@@ -1,0 +1,13 @@
+[2026-05-08 10:48:42,720] INFO: Generated new encryption key: 1563792095fb7741...
+[2026-05-08 10:48:42,735] INFO: Generated new admin password: 5CiMHsk4rSgkfCBX
+/app/c2_server.py:1357: DeprecationWarning: ssl.OP_NO_SSL*/ssl.OP_NO_TLS* options are deprecated
+  ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+[2026-05-08 10:48:42,739] INFO: Starting implant C2 server on WSS://127.0.0.1:8444/ws
+[2026-05-08 10:48:42,739] INFO: Starting dashboard on http://127.0.0.1:8081
+[2026-05-08 10:48:42,739] INFO: Encryption key (save this): 1563792095fb77418bdb60852eb53897181f9b6b3ea92b30bcc879b8dbc050ab
+[2026-05-08 10:48:42,741] INFO: C2 server running. Press Ctrl+C to stop.
+[2026-05-08 10:48:47,056] INFO: 127.0.0.1 [08/May/2026:10:48:47 +0000] "POST /api/delivery HTTP/1.1" 200 220 "-" "curl/8.5.0"
+[2026-05-08 10:48:51,863] INFO: Started transient bridge for target 127.0.0.1
+[2026-05-08 10:48:51,959] INFO: Device registered: 2dae2b6d2fab (Pixel 8 Pro)
+[2026-05-08 10:48:51,959] INFO: Device online: Pixel 8 Pro [2dae2b6d2fab]
+[2026-05-08 10:49:02,073] INFO: 127.0.0.1 [08/May/2026:10:49:02 +0000] "GET /api/devices HTTP/1.1" 200 468 "-" "curl/8.5.0"

