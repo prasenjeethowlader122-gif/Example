@@ -178,24 +178,35 @@ class PegasusCLI:
                     task = progress.add_task(f"Delivering exploit via {vector}...", total=100)
 
                     device_found = None
+                    delivery_success = False
                     while True:
-                        msg = await self.ws.receive_json()
+                        try:
+                            msg = await asyncio.wait_for(self.ws.receive_json(), timeout=60)
+                        except asyncio.TimeoutError:
+                            break
 
                         if msg['type'] == 'delivery_progress' and msg['target'] == target:
                             progress.update(task, completed=msg['percent'], description=msg['message'])
                             if msg['percent'] >= 100:
-                                # Don't break yet, we might get device_registered in the same stream
-                                pass
+                                delivery_success = True
+                                # Give it a few seconds to see if registration follows immediately
+                                try:
+                                    msg = await asyncio.wait_for(self.ws.receive_json(), timeout=3)
+                                    if msg['type'] == 'device_registered':
+                                        device_found = msg['device']
+                                        progress.update(task, completed=100, description="Exploit successful.")
+                                except:
+                                    pass
+                                break
+
+                            if msg['percent'] == 0:
+                                delivery_success = False
+                                break
 
                         elif msg['type'] == 'device_registered':
                             device_found = msg['device']
-                            # If we already reached 100%, we can break
-                            # Or if we get device_registered, it implies success
+                            delivery_success = True
                             progress.update(task, completed=100, description="Exploit successful.")
-                            break
-
-                        # Safety break if delivery failed
-                        if msg['type'] == 'delivery_progress' and msg['target'] == target and msg['percent'] == 0:
                             break
 
                 if device_found:
@@ -206,8 +217,8 @@ class PegasusCLI:
                         f"Privilege: [bold green]{device_found['privilege']}[/bold green]",
                         title="Infection Successful", border_style="success"
                     ))
-                else:
-                    # If we broke out without device_found, wait a bit more
+                elif delivery_success:
+                    # If we broke out without device_found but delivery was 100%, wait a bit more
                     console.print("[info]Waiting for target callback...[/info]")
                     try:
                         while True:
@@ -224,6 +235,8 @@ class PegasusCLI:
                                 break
                     except asyncio.TimeoutError:
                         console.print("[danger]Timed out waiting for device callback.[/danger]")
+                else:
+                    console.print("[danger]Delivery failed. No callback expected.[/danger]")
             else:
                 console.print(f"[danger]Delivery failed: {result.get('error', 'unknown error')}[/danger]")
         except Exception as e:

