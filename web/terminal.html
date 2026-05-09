@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Pegasus C2 Terminal</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            background-color: #000;
+        }
+        #terminal {
+            height: 100%;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+    <div id="terminal"></div>
+    <script>
+        const term = new Terminal({
+            cursorBlink: true,
+            theme: {
+                background: '#020617',
+                foreground: '#f8fafc',
+                cursor: '#8b5cf6'
+            },
+            fontFamily: 'JetBrains Mono, monospace'
+        });
+        term.open(document.getElementById('terminal'));
+
+        const socket = new WebSocket(`ws://${location.host}/terminal/ws?token={{TOKEN}}`);
+
+        socket.onmessage = (event) => {
+            term.write(event.data);
+        };
+
+        term.onData(data => {
+            socket.send(data);
+        });
+
+        window.addEventListener('resize', () => {
+            // resize logic could go here
+        });
+    </script>
+</body>
+</html>
