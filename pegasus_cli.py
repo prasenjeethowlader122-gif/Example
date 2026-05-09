@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env PYTHONPATH=. python3
 import asyncio
 import json
 import os
@@ -78,9 +78,11 @@ class PegasusCLI:
         console.print(Panel(Text(banner, style="primary"), border_style="success"))
 
     def _load_password(self):
-        if os.path.exists("admin_pass.txt"):
-            with open("admin_pass.txt", "r") as f:
-                return f.read().strip()
+        # Check both old and new locations
+        for p in ["database/admin_pass.txt", "admin_pass.txt"]:
+            if os.path.exists(p):
+                with open(p, "r") as f:
+                    return f.read().strip()
         return None
 
     def check_connection(self):
