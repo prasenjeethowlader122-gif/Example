@@ -1,0 +1,9 @@
+/app/c2_server.py:1375: DeprecationWarning: ssl.OP_NO_SSL*/ssl.OP_NO_TLS* options are deprecated
+  ctx.options |= ssl.OP_NO_TLSv1 | ssl.OP_NO_TLSv1_1
+[2026-05-09 20:00:47,052] INFO: Starting implant C2 server on WSS://0.0.0.0:8443/ws
+[2026-05-09 20:00:47,052] INFO: Starting dashboard on http://0.0.0.0:8080
+[2026-05-09 20:00:47,052] INFO: Encryption key (save this): 95050703716bd7c0a3c94ee060662ebaafbf3226933d2edabe50dcc654a58f95
+[2026-05-09 20:00:47,053] INFO: [*] DNS Signaling Listener active on port 5353 (UDP)
+[2026-05-09 20:00:47,054] INFO: C2 server running. Press Ctrl+C to stop.
+[2026-05-09 20:01:41,621] INFO: 127.0.0.1 [09/May/2026:20:01:41 +0000] "GET / HTTP/1.1" 200 31275 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36"
+[2026-05-09 20:01:45,442] INFO: 127.0.0.1 [09/May/2026:20:01:42 +0000] "GET /dashboard/ws?token=6W1t5g9rTWMlN7Lr HTTP/1.1" 101 0 "-" "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/145.0.7632.6 Safari/537.36"

