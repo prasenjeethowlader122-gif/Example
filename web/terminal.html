@@ -1,49 +1,192 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Pegasus C2 Terminal</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
-    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
-    <style>
-        body, html {
-            margin: 0;
-            padding: 0;
-            height: 100%;
-            background-color: #000;
-        }
-        #terminal {
-            height: 100%;
-            width: 100%;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pegasus C2 Terminal</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#0a0e17; overflow:hidden; height:100vh; }
+#terminal { height:100vh; padding:8px; }
+</style>
 </head>
 <body>
-    <div id="terminal"></div>
-    <script>
-        const term = new Terminal({
-            cursorBlink: true,
-            theme: {
-                background: '#020617',
-                foreground: '#f8fafc',
-                cursor: '#8b5cf6'
-            },
-            fontFamily: 'JetBrains Mono, monospace'
-        });
-        term.open(document.getElementById('terminal'));
+<div id="terminal"></div>
+<script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.min.js"></script>
+<script>
+const term = new Terminal({
+    cursorBlink: true,
+    cursorStyle: 'block',
+    fontSize: 14,
+    fontFamily: '"Fira Code", "JetBrains Mono", monospace',
+    theme: {
+        background: '#0a0e17',
+        foreground: '#e2e8f0',
+        cursor: '#00f0ff',
+        selection: 'rgba(0,240,255,0.3)',
+        black: '#000000',
+        red: '#ef4444',
+        green: '#10b981',
+        yellow: '#f59e0b',
+        blue: '#3b82f6',
+        magenta: '#7c3aed',
+        cyan: '#00f0ff',
+        white: '#e2e8f0',
+        brightBlack: '#475569',
+        brightRed: '#f87171',
+        brightGreen: '#34d399',
+        brightYellow: '#fbbf24',
+        brightBlue: '#60a5fa',
+        brightMagenta: '#a78bfa',
+        brightCyan: '#22d3ee',
+        brightWhite: '#f8fafc'
+    }
+});
 
-        const socket = new WebSocket(`ws://${location.host}/terminal/ws?token={{TOKEN}}`);
+const fitAddon = new FitAddon.FitAddon();
+term.loadAddon(fitAddon);
+term.loadAddon(new WebLinksAddon.WebLinksAddon());
 
-        socket.onmessage = (event) => {
-            term.write(event.data);
-        };
+term.open(document.getElementById('terminal'));
+fitAddon.fit();
 
-        term.onData(data => {
-            socket.send(data);
-        });
+const WS_URL = `wss://${location.hostname}:8443/terminal`;
+let ws = null;
 
-        window.addEventListener('resize', () => {
-            // resize logic could go here
-        });
-    </script>
+function connect() {
+    ws = new WebSocket(WS_URL);
+    ws.onopen = () => {
+        term.write('\r\n\x1b[32m[+] Connected to Pegasus C2 Terminal\x1b[0m\r\n');
+        term.write('\x1b[36m═══════════════════════════════════════════\x1b[0m\r\n');
+        term.write('\x1b[33mPegasus C2 v2.0 - Authorized Testing Only\x1b[0m\r\n');
+        term.write('\x1b[36m═══════════════════════════════════════════\x1b[0m\r\n\r\n');
+        term.write('Type \x1b[33mhelp\x1b[0m for available commands.\r\n\r\n');
+        prompt();
+    };
+    ws.onmessage = e => {
+        try {
+            const msg = JSON.parse(e.data);
+            if (msg.type === 'output') {
+                term.write(msg.data);
+            } else if (msg.type === 'terminal_data') {
+                term.write(msg.data);
+            }
+        } catch {
+            term.write(e.data);
+        }
+    };
+    ws.onclose = () => {
+        term.write('\r\n\x1b[31m[-] Disconnected. Reconnecting...\x1b[0m\r\n');
+        setTimeout(connect, 3000);
+    };
+    ws.onerror = () => ws.close();
+}
+
+function prompt() {
+    term.write('\r\n\x1b[32mpegasus@c2\x1b[0m:\x1b[34m~\x1b[0m$ ');
+}
+
+let inputBuffer = '';
+let history = [];
+let historyIndex = -1;
+
+term.onKey(e => {
+    const char = e.key;
+    const code = e.domEvent.keyCode;
+    
+    if (code === 13) { // Enter
+        term.write('\r\n');
+        if (inputBuffer.trim()) {
+            if (ws && ws.readyState === 1) {
+                ws.send(JSON.stringify({
+                    type: 'command',
+                    input: inputBuffer,
+                    terminal: true
+                }));
+            } else {
+                handleLocalCommand(inputBuffer);
+            }
+            history.push(inputBuffer);
+            historyIndex = history.length;
+        }
+        inputBuffer = '';
+    } else if (code === 8) { // Backspace
+        if (inputBuffer.length > 0) {
+            inputBuffer = inputBuffer.slice(0, -1);
+            term.write('\b \b');
+        }
+    } else if (code === 38) { // Up arrow
+        if (historyIndex > 0) {
+            historyIndex--;
+            // Clear current line
+            while (inputBuffer.length > 0) {
+                term.write('\b \b');
+                inputBuffer = inputBuffer.slice(0, -1);
+            }
+            inputBuffer = history[historyIndex];
+            term.write(inputBuffer);
+        }
+    } else if (code === 40) { // Down arrow
+        if (historyIndex < history.length - 1) {
+            historyIndex++;
+            while (inputBuffer.length > 0) {
+                term.write('\b \b');
+                inputBuffer = inputBuffer.slice(0, -1);
+            }
+            inputBuffer = history[historyIndex];
+            term.write(inputBuffer);
+        } else {
+            historyIndex = history.length;
+            while (inputBuffer.length > 0) {
+                term.write('\b \b');
+                inputBuffer = inputBuffer.slice(0, -1);
+            }
+        }
+    } else if (code === 9) { // Tab
+        // Auto-complete placeholder
+    } else if (char.length === 1 && char.charCodeAt(0) >= 32) {
+        inputBuffer += char;
+        term.write(char);
+    }
+});
+
+function handleLocalCommand(cmd) {
+    const args = cmd.trim().split(/\s+/);
+    const command = args[0].toLowerCase();
+    
+    switch(command) {
+        case 'help':
+            term.write('\x1b[36m╔═══════════════════════════════════════════════╗\x1b[0m\r\n');
+            term.write('\x1b[36m║        Pegasus C2 v2.0 - Command Reference    ║\x1b[0m\r\n');
+            term.write('\x1b[36m╚═══════════════════════════════════════════════╝\x1b[0m\r\n\r\n');
+            term.write('  \x1b[33mdevices\x1b[0m          - List all implants\r\n');
+            term.write('  \x1b[33mselect <id>\x1b[0m     - Select implant\r\n');
+            term.write('  \x1b[33minfo\x1b[0m            - Show selected implant info\r\n');
+            term.write('  \x1b[33mcmd <type>\x1b[0m      - Send command to selected implant\r\n');
+            term.write('  \x1b[33mchain <platform>\x1b[0m - Build exploit chain\r\n');
+            term.write('  \x1b[33mdeploy <vector>\x1b[0m  - Deploy via vector\r\n');
+            term.write('  \x1b[33mstats\x1b[0m           - Show C2 statistics\r\n');
+            term.write('  \x1b[33mclear\x1b[0m           - Clear terminal\r\n');
+            term.write('  \x1b[33mexit\x1b[0m            - Close terminal\r\n\r\n');
+            break;
+        case 'clear':
+            term.clear();
+            break;
+        case 'exit':
+            term.write('Closing terminal...\r\n');
+            setTimeout(() => window.close(), 500);
+            break;
+        default:
+            term.write(`\x1b[31mUnknown command: ${command}\x1b[0m\r\n`);
+    }
+    prompt();
+}
+
+window.addEventListener('resize', () => fitAddon.fit());
+connect();
+</script>
 </body>
 </html>
